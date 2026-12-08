@@ -1,0 +1,264 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  DEVELOPER
+  VIEWER
+
+  @@map("organization_role")
+}
+
+enum Environment {
+  DEVELOPMENT
+  STAGING
+  PRODUCTION
+
+  @@map("environment")
+}
+
+enum IntegrationStatus {
+  HEALTHY
+  DEGRADED
+  FAILING
+  DISABLED
+
+  @@map("integration_status")
+}
+
+enum IncidentCategory {
+  AUTHENTICATION
+  PERMISSION
+  RATE_LIMIT
+  PROVIDER_SERVER_ERROR
+  TIMEOUT
+  DNS
+  TLS
+  CONNECTION
+  UNEXPECTED_STATUS
+  HIGH_LATENCY
+  UNKNOWN
+
+  @@map("incident_category")
+}
+
+enum IncidentSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+
+  @@map("incident_severity")
+}
+
+enum IncidentStatus {
+  OPEN
+  ACKNOWLEDGED
+  MONITORING
+  RESOLVED
+
+  @@map("incident_status")
+}
+
+model User {
+  id           String       @id @default(uuid()) @db.Uuid
+  email        String       @unique
+  passwordHash String       @map("password_hash")
+  name         String
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  memberships  Membership[]
+  auditLogs    AuditLog[]
+
+  @@map("users")
+}
+
+model Organization {
+  id           String        @id @default(uuid()) @db.Uuid
+  name         String
+  slug         String        @unique
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  memberships  Membership[]
+  integrations Integration[]
+  apiKeys      ApiKey[]
+  events       ApiEvent[]
+  incidents    Incident[]
+  auditLogs    AuditLog[]
+
+  @@map("organizations")
+}
+
+model Membership {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  role           OrganizationRole @default(VIEWER)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId], map: "memberships_organization_user_key")
+  @@index([userId])
+  @@map("memberships")
+}
+
+model Integration {
+  id                String              @id @default(uuid()) @db.Uuid
+  organizationId    String              @map("organization_id") @db.Uuid
+  name              String
+  provider          String
+  environment       Environment         @default(DEVELOPMENT)
+  status            IntegrationStatus   @default(HEALTHY)
+  monitoringEnabled Boolean             @default(true) @map("monitoring_enabled")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  configs           IntegrationConfig[]
+  endpoints         ApiEndpoint[]
+  apiKeys           ApiKey[]
+  events            ApiEvent[]
+  incidents         Incident[]
+
+  @@unique([id, organizationId], map: "integrations_id_organization_key")
+  @@unique([organizationId, name], map: "integrations_organization_name_key")
+  @@index([organizationId, status])
+  @@map("integrations")
+}
+
+model IntegrationConfig {
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  integrationId  String      @map("integration_id") @db.Uuid
+  config         Json        @db.JsonB
+  version        Int         @default(1)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  integration    Integration @relation(fields: [integrationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([integrationId, version], map: "integration_configs_integration_version_key")
+  @@index([organizationId])
+  @@map("integration_configs")
+}
+
+model ApiKey {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  integrationId  String?      @map("integration_id") @db.Uuid
+  keyHash        String       @unique @map("key_hash")
+  prefix         String
+  scopes         String[]     @default([])
+  expiresAt      DateTime?    @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime?    @map("revoked_at") @db.Timestamptz(3)
+  lastUsedAt     DateTime?    @map("last_used_at") @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integration    Integration? @relation(fields: [integrationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@index([organizationId, revokedAt])
+  @@index([organizationId, integrationId])
+  @@map("api_keys")
+}
+
+model ApiEndpoint {
+  id             String      @id @default(uuid()) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  integrationId  String      @map("integration_id") @db.Uuid
+  method         String
+  endpoint       String
+  expectedStatus Int?        @map("expected_status")
+  enabled        Boolean     @default(true)
+  integration    Integration @relation(fields: [integrationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([integrationId, method, endpoint], map: "api_endpoints_integration_method_endpoint_key")
+  @@index([organizationId])
+  @@map("api_endpoints")
+}
+
+model ApiEvent {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  integrationId  String          @map("integration_id") @db.Uuid
+  eventId        String          @map("event_id")
+  provider       String
+  operation      String
+  method         String?
+  endpoint       String?
+  statusCode     Int?            @map("status_code")
+  latencyMs      Int?            @map("latency_ms")
+  errorType      String?         @map("error_type")
+  timestamp      DateTime        @default(now()) @db.Timestamptz(3)
+  environment    Environment
+  traceId        String?         @map("trace_id")
+  integration    Integration     @relation(fields: [integrationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  incidentEvents IncidentEvent[]
+
+  @@unique([organizationId, eventId], map: "api_events_organization_event_key")
+  @@index([organizationId, timestamp])
+  @@index([integrationId, timestamp])
+  @@index([organizationId, integrationId, environment, timestamp])
+  @@map("api_events")
+}
+
+model Incident {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  integrationId  String           @map("integration_id") @db.Uuid
+  title          String
+  description    String?
+  category       IncidentCategory
+  severity       IncidentSeverity
+  status         IncidentStatus   @default(OPEN)
+  environment    Environment
+  groupKey       String           @map("group_key")
+  firstSeenAt    DateTime         @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime         @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  resolvedAt     DateTime?        @map("resolved_at") @db.Timestamptz(3)
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integration    Integration      @relation(fields: [integrationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  events         IncidentEvent[]
+
+  @@unique([id, organizationId], map: "incidents_id_organization_key")
+  @@index([organizationId, status, lastSeenAt])
+  @@index([organizationId, integrationId, category, environment, status])
+  @@index([organizationId, groupKey, status])
+  @@map("incidents")
+}
+
+model IncidentEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  incidentId     String   @map("incident_id") @db.Uuid
+  eventId        String   @map("event_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  incident       Incident @relation(fields: [incidentId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  event          ApiEvent @relation(fields: [organizationId, eventId], references: [organizationId, eventId], onDelete: Cascade)
+
+  @@unique([incidentId, eventId], map: "incident_events_incident_event_key")
+  @@index([organizationId])
+  @@map("incident_events")
+}
+
+model AuditLog {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  actorId        String?      @map("actor_id") @db.Uuid
+  action         String
+  resourceType   String       @map("resource_type")
+  resourceId     String?      @map("resource_id")
+  timestamp      DateTime     @default(now()) @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor          User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, timestamp])
+  @@index([actorId, timestamp])
+  @@map("audit_logs")
+}

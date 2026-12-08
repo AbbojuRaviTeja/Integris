@@ -1,0 +1,37 @@
+import { ValidationPipe } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { NestFactory } from "@nestjs/core";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { AppModule } from "./app.module";
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  const config = app.get(ConfigService);
+  const port = Number(config.get("API_PORT", "3001"));
+
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("API_PORT must be an integer between 1 and 65535.");
+  }
+
+  app.setGlobalPrefix("v1");
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
+
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle("Integris API")
+    .setDescription("API for monitoring third-party integration health.")
+    .setVersion("1.0")
+    .build();
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  SwaggerModule.setup("docs", app, document);
+
+  app.enableShutdownHooks();
+  await app.listen(port);
+}
+
+void bootstrap();

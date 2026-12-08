@@ -1,0 +1,11 @@
+{
+  "name": "@integris/worker",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "dev": "echo \"Worker workspace - framework setup pending\"",
+    "build": "echo \"Worker build - framework setup pending\"",
+    "lint": "echo \"Worker lint - framework setup pending\"",
+    "test": "echo \"Worker tests - framework setup pending\""
+  }
+}
