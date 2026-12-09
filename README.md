@@ -1,6 +1,6 @@
 # Integris 
 
-Integris AI is an API integration failure intelligence platform that monitors third-party API integrations and provides deterministic failure detection.
+Integris  is an API integration failure intelligence platform that monitors third-party API integrations and provides deterministic failure detection.
 
 ## Repository Structure
 
