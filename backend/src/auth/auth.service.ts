@@ -1,0 +1,344 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { Prisma } from "../generated/prisma/client";
+import { createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { isUUID } from "class-validator";
+import { PrismaService } from "../database/prisma.service";
+import type { AccessTokenClaims, AuthSession, AuthTokenResponse } from "./auth.types";
+
+const accessTokenLifetimeSeconds = 15 * 60;
+const passwordKeyBytes = 64;
+const passwordSaltBytes = 16;
+const passwordScryptCost = 16_384;
+const passwordScryptBlockSize = 8;
+const passwordScryptParallelization = 1;
+const passwordScryptMaxMemory = 64 * 1024 * 1024;
+const dummyPasswordSalt = Buffer.alloc(passwordSaltBytes, 0x5a);
+
+function derivePasswordKey(password: string, salt: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(
+      password,
+      salt,
+      passwordKeyBytes,
+      {
+        N: passwordScryptCost,
+        r: passwordScryptBlockSize,
+        p: passwordScryptParallelization,
+        maxmem: passwordScryptMaxMemory,
+      },
+      (error, derivedKey) => {
+        if (error) {
+          reject(error);
+          return;
+        }
+        resolve(derivedKey);
+      },
+    );
+  });
+}
+
+async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(passwordSaltBytes);
+  const derivedKey = await derivePasswordKey(password, salt);
+  return [
+    "scrypt",
+    passwordScryptCost,
+    passwordScryptBlockSize,
+    passwordScryptParallelization,
+    salt.toString("base64url"),
+    derivedKey.toString("base64url"),
+  ].join("$");
+}
+
+async function verifyPassword(password: string, encodedHash: string): Promise<boolean> {
+  const [algorithm, cost, blockSize, parallelization, saltText, keyText, extra] =
+    encodedHash.split("$");
+  if (
+    algorithm !== "scrypt" ||
+    cost !== String(passwordScryptCost) ||
+    blockSize !== String(passwordScryptBlockSize) ||
+    parallelization !== String(passwordScryptParallelization) ||
+    !saltText ||
+    !keyText ||
+    extra !== undefined ||
+    !/^[A-Za-z0-9_-]+$/.test(saltText) ||
+    !/^[A-Za-z0-9_-]+$/.test(keyText)
+  ) {
+    return false;
+  }
+
+  const salt = Buffer.from(saltText, "base64url");
+  const storedKey = Buffer.from(keyText, "base64url");
+  if (salt.length !== passwordSaltBytes || storedKey.length !== passwordKeyBytes) {
+    return false;
+  }
+
+  const derivedKey = await derivePasswordKey(password, salt);
+  return timingSafeEqual(derivedKey, storedKey);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+@Injectable()
+export class AuthService {
+  private readonly accessTokenSecret: string;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    config: ConfigService,
+  ) {
+    const secret = config.getOrThrow<string>("JWT_ACCESS_SECRET");
+    if (secret.length < 32 || secret.startsWith("replace-with-")) {
+      throw new Error(
+        "JWT_ACCESS_SECRET must be a unique, random secret of at least 32 characters.",
+      );
+    }
+    this.accessTokenSecret = secret;
+  }
+
+  async register(input: {
+    name: string;
+    email: string;
+    password: string;
+  }): Promise<AuthTokenResponse> {
+    const name = input.name.trim();
+    const email = input.email.trim().toLowerCase();
+    if (name.length < 2) {
+      throw new BadRequestException("Name must have at least two characters.");
+    }
+
+    const userId = randomUUID();
+    const organizationId = randomUUID();
+    const slugBase =
+      name
+        .normalize("NFKD")
+        .toLowerCase()
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") || "workspace";
+    const slug = `${slugBase}-${organizationId.slice(0, 8)}`;
+    const passwordHash = await hashPassword(input.password);
+
+    let organization: AuthTokenResponse["organization"];
+    try {
+      organization = await this.prisma.$transaction(async (transaction) => {
+        await transaction.$queryRaw`SELECT set_config('app.current_org_id', ${organizationId}, true)`;
+        await transaction.user.create({
+          data: { id: userId, email, passwordHash, name },
+        });
+        const createdOrganization = await transaction.organization.create({
+          data: { id: organizationId, name: `${name}'s workspace`, slug },
+          select: { id: true, name: true, slug: true },
+        });
+        await transaction.membership.create({
+          data: {
+            organizationId,
+            userId,
+            role: "OWNER",
+          },
+        });
+        return createdOrganization;
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("An account with this email already exists.");
+      }
+      throw error;
+    }
+
+    const user = { id: userId, email, name };
+    return this.createTokenResponse(user, organization, "OWNER");
+  }
+
+  async login(input: { email: string; password: string }): Promise<AuthTokenResponse> {
+    const email = input.email.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, email: true, name: true, passwordHash: true },
+    });
+    const passwordMatches = user
+      ? await verifyPassword(input.password, user.passwordHash)
+      : await derivePasswordKey(input.password, dummyPasswordSalt).then(() => false);
+
+    if (!user || !passwordMatches) {
+      throw new UnauthorizedException("Invalid email or password.");
+    }
+
+    const membership = await this.prisma.withUser(user.id, (transaction) =>
+      transaction.membership.findFirst({
+        where: { userId: user.id },
+        orderBy: { createdAt: "asc" },
+        select: { organizationId: true, role: true },
+      }),
+    );
+    if (!membership) {
+      throw new UnauthorizedException("Invalid email or password.");
+    }
+
+    const organization = await this.prisma.withOrganization(
+      membership.organizationId,
+      (transaction) =>
+        transaction.organization.findUnique({
+          where: { id: membership.organizationId },
+          select: { id: true, name: true, slug: true },
+        }),
+    );
+    if (!organization) {
+      throw new UnauthorizedException("Invalid email or password.");
+    }
+
+    return this.createTokenResponse(
+      { id: user.id, email: user.email, name: user.name },
+      organization,
+      membership.role,
+    );
+  }
+
+  async getSession(userId: string, organizationId: string): Promise<AuthSession> {
+    return this.prisma.withOrganization(organizationId, async (transaction) => {
+      const user = await transaction.user.findUnique({
+        where: { id: userId },
+        select: { id: true, email: true, name: true },
+      });
+      const organization = await transaction.organization.findUnique({
+        where: { id: organizationId },
+        select: { id: true, name: true, slug: true },
+      });
+      const membership = await transaction.membership.findUnique({
+        where: {
+          organizationId_userId: { organizationId, userId },
+        },
+        select: { role: true },
+      });
+      if (!user || !organization || !membership) {
+        throw new UnauthorizedException("Authentication is required.");
+      }
+      return { user, organization, role: membership.role };
+    });
+  }
+
+  async issueSessionForOrganization(
+    userId: string,
+    organizationId: string,
+  ): Promise<AuthTokenResponse> {
+    return this.prisma.withOrganization(organizationId, async (transaction) => {
+      const user = await transaction.user.findUnique({
+        where: { id: userId },
+        select: { id: true, email: true, name: true },
+      });
+      const organization = await transaction.organization.findUnique({
+        where: { id: organizationId },
+        select: { id: true, name: true, slug: true },
+      });
+      const membership = await transaction.membership.findUnique({
+        where: { organizationId_userId: { organizationId, userId } },
+        select: { role: true },
+      });
+      if (!user || !organization || !membership) {
+        throw new UnauthorizedException("Authentication is required.");
+      }
+      return this.createTokenResponse(user, organization, membership.role);
+    });
+  }
+
+  verifyAccessToken(token: string): AccessTokenClaims {
+    if (token.length > 4096) {
+      throw new UnauthorizedException("Invalid access token.");
+    }
+    const [headerPart, payloadPart, signaturePart, extra] = token.split(".");
+    if (
+      !headerPart ||
+      !payloadPart ||
+      !signaturePart ||
+      extra !== undefined ||
+      !/^[A-Za-z0-9_-]+$/.test(headerPart) ||
+      !/^[A-Za-z0-9_-]+$/.test(payloadPart) ||
+      !/^[A-Za-z0-9_-]+$/.test(signaturePart)
+    ) {
+      throw new UnauthorizedException("Invalid access token.");
+    }
+
+    const signingInput = `${headerPart}.${payloadPart}`;
+    const expectedSignature = createHmac("sha256", this.accessTokenSecret)
+      .update(signingInput)
+      .digest();
+    const receivedSignature = Buffer.from(signaturePart, "base64url");
+    if (
+      receivedSignature.length !== expectedSignature.length ||
+      !timingSafeEqual(receivedSignature, expectedSignature)
+    ) {
+      throw new UnauthorizedException("Invalid access token.");
+    }
+
+    let header: unknown;
+    let payload: unknown;
+    try {
+      header = JSON.parse(Buffer.from(headerPart, "base64url").toString("utf8"));
+      payload = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8"));
+    } catch {
+      throw new UnauthorizedException("Invalid access token.");
+    }
+    if (
+      !isRecord(header) ||
+      header.alg !== "HS256" ||
+      header.typ !== "JWT" ||
+      !isRecord(payload) ||
+      !isUUID(payload.sub) ||
+      !isUUID(payload.org) ||
+      typeof payload.iat !== "number" ||
+      typeof payload.exp !== "number" ||
+      payload.iss !== "integris-api" ||
+      payload.aud !== "integris-web"
+    ) {
+      throw new UnauthorizedException("Invalid access token.");
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    if (
+      payload.exp <= now ||
+      payload.iat > now + 60 ||
+      payload.exp - payload.iat > accessTokenLifetimeSeconds
+    ) {
+      throw new UnauthorizedException("Access token has expired or is invalid.");
+    }
+
+    return payload as AccessTokenClaims;
+  }
+
+  private createTokenResponse(
+    user: AuthTokenResponse["user"],
+    organization: AuthTokenResponse["organization"],
+    role: AuthTokenResponse["role"],
+  ): AuthTokenResponse {
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const claims: AccessTokenClaims = {
+      sub: user.id,
+      org: organization.id,
+      iat: issuedAt,
+      exp: issuedAt + accessTokenLifetimeSeconds,
+      iss: "integris-api",
+      aud: "integris-web",
+    };
+    const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+    const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
+    const signingInput = `${header}.${payload}`;
+    const signature = createHmac("sha256", this.accessTokenSecret)
+      .update(signingInput)
+      .digest("base64url");
+    return {
+      accessToken: `${signingInput}.${signature}`,
+      expiresIn: accessTokenLifetimeSeconds,
+      user,
+      organization,
+      role,
+    };
+  }
+}

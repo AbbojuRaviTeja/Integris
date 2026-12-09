@@ -1,6 +1,6 @@
-# Integris 
+# Integris
 
-Integris  is an API integration failure intelligence platform that monitors third-party API integrations and provides deterministic failure detection.
+Integris is an API integration failure intelligence platform that monitors third-party API integrations and provides deterministic failure detection.
 
 ## Repository Structure
 
@@ -16,7 +16,9 @@ Integris  is an API integration failure intelligence platform that monitors thir
 
 ## Frontend Status
 
-The Next.js dashboard currently includes an overview, integration list, and incident list. Its records and metrics are clearly labeled sample data; they are not connected to a backend or live provider yet. Integration filtering and the dashboard chart time-range selector are interactive.
+The Next.js frontend includes public pages, backend-backed registration/sign-in, and API-backed workflows for integrations/endpoints, incidents, organization settings, members/invitations, API keys, profile, and schema history. Dashboard metrics and integration health derive from ingested telemetry; no values are fabricated when event data is absent.
+
+Provider polling is not performed. Applications send telemetry to `POST /v1/events/ingest` using an API key with the `events:write` scope. Ingestion deduplicates organization event IDs and deterministically groups failures into incidents. Invitation links are generated in the workspace; an email delivery service is not configured. Authentication credentials are sent to the backend; the frontend stores only a short-lived HttpOnly session cookie.
 
 Run the frontend locally:
 
@@ -34,13 +36,15 @@ pnpm --filter @integris/frontend build
 
 ## Backend Status
 
-The NestJS API currently exposes liveness at `GET /v1/health`, database readiness at `GET /v1/health/ready`, and Swagger UI at `/docs`. The Prisma schema covers users, organizations, memberships, integrations, API keys, events, incidents, and audit logs. Tenant-owned tables use PostgreSQL row-level security, and `PrismaService.withOrganization` sets the transaction-local organization context. Application-level authentication and membership authorization are still required before adding customer-facing data endpoints.
+The NestJS API exposes authentication (`/v1/auth`), an organization-scoped dashboard (`/v1/dashboard/summary`), integration/endpoint CRUD (`/v1/integrations`), incidents and status history (`/v1/incidents`), organization/profile/member/invitation management, API-key issuance/revocation (`/v1/api-keys`), versioned schema history (`/v1/schema-history`), and scoped event ingestion (`POST /v1/events/ingest`). Health/readiness and Swagger UI are available at `/v1/health`, `/v1/health/ready`, and `/docs`. Passwords are hashed with scrypt; access tokens are signed with `JWT_ACCESS_SECRET`, expire after 15 minutes, and are validated against current organization membership on each protected request. Tenant-owned records continue to use PostgreSQL row-level security.
 
 Run the backend locally:
 
 ```powershell
 Copy-Item .env.example .env
 # Set distinct local passwords for the migration and application database users.
+# Generate a unique JWT access secret and set JWT_ACCESS_SECRET in .env:
+node -p "require('node:crypto').randomBytes(32).toString('base64url')"
 docker compose up -d postgres
 pnpm --filter @integris/backend db:migrate:dev
 pnpm --filter @integris/backend dev
@@ -52,6 +56,8 @@ Verify the API:
 Invoke-RestMethod http://localhost:3001/v1/health
 Invoke-RestMethod http://localhost:3001/v1/health/ready
 ```
+
+The placeholder JWT secret is rejected at startup. Use a unique random value of at least 32 characters for local development and production.
 
 Verify tenant row-level security (the SQL test rolls back its fixture data):
 

@@ -1,5 +1,5 @@
-import { DashboardPage } from "@/components/dashboard-page";
+import { LandingPage } from "@/components/public-pages";
 
 export default function HomePage() {
-  return <DashboardPage />;
+  return <LandingPage />;
 }

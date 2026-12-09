@@ -24,9 +24,46 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   async withOrganization<T>(
     organizationId: string,
     operation: (transaction: Prisma.TransactionClient) => Promise<T>,
+    options: { maxWait?: number; timeout?: number } = {},
+  ): Promise<T> {
+    return this.$transaction(
+      async (transaction) => {
+        await transaction.$queryRaw`SELECT set_config('app.current_org_id', ${organizationId}, true)`;
+        return operation(transaction);
+      },
+      {
+        maxWait: options.maxWait ?? 2_000,
+        timeout: options.timeout ?? 5_000,
+      },
+    );
+  }
+
+  async withUser<T>(
+    userId: string,
+    operation: (transaction: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
     return this.$transaction(async (transaction) => {
-      await transaction.$queryRaw`SELECT set_config('app.current_org_id', ${organizationId}, true)`;
+      await transaction.$queryRaw`SELECT set_config('app.current_user_id', ${userId}, true)`;
+      return operation(transaction);
+    });
+  }
+
+  async withApiKeyHash<T>(
+    keyHash: string,
+    operation: (transaction: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT set_config('app.current_api_key_hash', ${keyHash}, true)`;
+      return operation(transaction);
+    });
+  }
+
+  async withInvitationTokenHash<T>(
+    tokenHash: string,
+    operation: (transaction: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT set_config('app.current_invitation_token_hash', ${tokenHash}, true)`;
       return operation(transaction);
     });
   }

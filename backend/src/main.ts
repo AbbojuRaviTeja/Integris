@@ -26,6 +26,7 @@ async function bootstrap() {
     .setTitle("Integris API")
     .setDescription("API for monitoring third-party integration health.")
     .setVersion("1.0")
+    .addBearerAuth()
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup("docs", app, document);
