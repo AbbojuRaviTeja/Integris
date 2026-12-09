@@ -58,6 +58,16 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     });
   }
 
+  async withRefreshTokenHash<T>(
+    tokenHash: string,
+    operation: (transaction: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.$transaction(async (transaction) => {
+      await transaction.$queryRaw`SELECT set_config('app.current_refresh_token_hash', ${tokenHash}, true)`;
+      return operation(transaction);
+    });
+  }
+
   async withInvitationTokenHash<T>(
     tokenHash: string,
     operation: (transaction: Prisma.TransactionClient) => Promise<T>,

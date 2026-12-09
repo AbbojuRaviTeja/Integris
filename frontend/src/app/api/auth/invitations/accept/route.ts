@@ -10,7 +10,7 @@ import {
   getErrorMessage,
   serviceUnavailableResponse,
 } from "@/lib/server-api";
-import { clearAuthCookie, setAuthCookie } from "@/lib/server-auth";
+import { clearAuthCookie, sessionResponse } from "@/lib/server-auth";
 
 const acceptInvitationSchema = z.object({
   token: z.string().regex(/^invite_[A-Za-z0-9_-]+$/),
@@ -77,10 +77,5 @@ export async function POST(request: Request) {
     );
   }
 
-  const { accessToken, expiresIn, ...session } = parsedResponse.data;
-  return setAuthCookie(
-    NextResponse.json(session, { status: apiResponse.status }),
-    accessToken,
-    expiresIn,
-  );
+  return sessionResponse(parsedResponse.data, apiResponse.status);
 }

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagg
 import type { Request } from "express";
 import { AuthGuard } from "./auth.guard";
 import { AuthService } from "./auth.service";
-import { LoginDto, RegisterDto } from "./auth.dto";
+import { LoginDto, RefreshTokenDto, RegisterDto } from "./auth.dto";
 import type { AuthenticatedUser } from "./auth.types";
 
 type AuthenticatedRequest = Request & { auth: AuthenticatedUser };
@@ -28,6 +28,23 @@ export class AuthController {
   @ApiResponse({ status: 401, description: "Invalid email or password." })
   login(@Body() body: LoginDto) {
     return this.authService.login(body);
+  }
+
+  @Post("refresh")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Exchange a single-use refresh token for a new token pair" })
+  @ApiResponse({ status: 200, description: "New access and refresh tokens returned." })
+  @ApiResponse({ status: 401, description: "Refresh token is invalid, expired, or reused." })
+  refresh(@Body() body: RefreshTokenDto) {
+    return this.authService.refresh(body.refreshToken);
+  }
+
+  @Post("logout")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: "Revoke the sign-in that a refresh token belongs to" })
+  @ApiResponse({ status: 204, description: "Signed out." })
+  logout(@Body() body: RefreshTokenDto) {
+    return this.authService.logout(body.refreshToken);
   }
 
   @Get("me")

@@ -26,6 +26,8 @@ export const authSessionSchema = z.object({
 export const authTokenResponseSchema = authSessionSchema.extend({
   accessToken: z.string().min(1),
   expiresIn: z.number().int().positive(),
+  refreshToken: z.string().min(1),
+  refreshExpiresIn: z.number().int().positive(),
 });
 
 export type AuthSession = z.infer<typeof authSessionSchema>;

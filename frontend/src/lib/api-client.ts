@@ -1,4 +1,5 @@
 import { authSessionSchema, type AuthSession } from "@/lib/auth-contracts";
+import { authFetch } from "@/lib/auth-fetch";
 import { dashboardSummarySchema, type DashboardSummary } from "@/lib/dashboard-contracts";
 
 export class ApiRequestError extends Error {
@@ -32,7 +33,7 @@ function messageFrom(payload: unknown): string {
 }
 
 export async function fetchAuthSession(): Promise<AuthSession> {
-  const response = await fetch("/api/auth/session", { cache: "no-store" });
+  const response = await authFetch("/api/auth/session", { cache: "no-store" });
   const payload = await readJsonResponse(response);
   if (!response.ok) {
     throw new ApiRequestError(messageFrom(payload), response.status);
@@ -45,7 +46,7 @@ export async function fetchDashboardSummary(
   range: string,
 ): Promise<DashboardSummary> {
   const params = new URLSearchParams({ environment, range });
-  const response = await fetch(`/api/dashboard/summary?${params.toString()}`, {
+  const response = await authFetch(`/api/dashboard/summary?${params.toString()}`, {
     cache: "no-store",
   });
   const payload = await readJsonResponse(response);

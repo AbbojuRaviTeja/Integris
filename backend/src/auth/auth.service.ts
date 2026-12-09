@@ -6,12 +6,21 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Prisma } from "../generated/prisma/client";
-import { createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  randomUUID,
+  scrypt,
+  timingSafeEqual,
+} from "node:crypto";
 import { isUUID } from "class-validator";
 import { PrismaService } from "../database/prisma.service";
 import type { AccessTokenClaims, AuthSession, AuthTokenResponse } from "./auth.types";
 
 const accessTokenLifetimeSeconds = 15 * 60;
+const refreshTokenLifetimeSeconds = 7 * 24 * 60 * 60;
+const refreshTokenBytes = 32;
 const passwordKeyBytes = 64;
 const passwordSaltBytes = 16;
 const passwordScryptCost = 16_384;
@@ -81,6 +90,10 @@ async function verifyPassword(password: string, encodedHash: string): Promise<bo
 
   const derivedKey = await derivePasswordKey(password, salt);
   return timingSafeEqual(derivedKey, storedKey);
+}
+
+function hashRefreshToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -155,7 +168,9 @@ export class AuthService {
     }
 
     const user = { id: userId, email, name };
-    return this.createTokenResponse(user, organization, "OWNER");
+    return this.prisma.withOrganization(organization.id, (transaction) =>
+      this.createTokenResponse(transaction, user, organization, "OWNER"),
+    );
   }
 
   async login(input: { email: string; password: string }): Promise<AuthTokenResponse> {
@@ -195,10 +210,72 @@ export class AuthService {
       throw new UnauthorizedException("Invalid email or password.");
     }
 
-    return this.createTokenResponse(
-      { id: user.id, email: user.email, name: user.name },
-      organization,
-      membership.role,
+    return this.prisma.withOrganization(organization.id, (transaction) =>
+      this.createTokenResponse(
+        transaction,
+        { id: user.id, email: user.email, name: user.name },
+        organization,
+        membership.role,
+      ),
+    );
+  }
+
+  /**
+   * Exchanges a refresh token for a new access and refresh token. Each refresh token works
+   * once: presenting a spent one means it was copied, so the whole sign-in is revoked.
+   */
+  async refresh(refreshToken: string): Promise<AuthTokenResponse> {
+    const stored = await this.findRefreshToken(refreshToken);
+    if (!stored) {
+      throw new UnauthorizedException("Your session has expired. Sign in again.");
+    }
+    const { id, familyId, userId, organizationId, expiresAt } = stored;
+
+    // Return null instead of throwing inside the transaction, so the revocation is committed.
+    const session = await this.prisma.withOrganization(organizationId, async (transaction) => {
+      const now = new Date();
+      const claimed = await transaction.refreshToken.updateMany({
+        where: { id, usedAt: null, revokedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      });
+      if (claimed.count !== 1) {
+        await this.revokeFamily(transaction, familyId);
+        return null;
+      }
+
+      const user = await transaction.user.findUnique({
+        where: { id: userId },
+        select: { id: true, email: true, name: true },
+      });
+      const organization = await transaction.organization.findUnique({
+        where: { id: organizationId },
+        select: { id: true, name: true, slug: true },
+      });
+      const membership = await transaction.membership.findUnique({
+        where: { organizationId_userId: { organizationId, userId } },
+        select: { role: true },
+      });
+      if (!user || !organization || !membership) {
+        await this.revokeFamily(transaction, familyId);
+        return null;
+      }
+      return this.createTokenResponse(transaction, user, organization, membership.role, {
+        familyId,
+        expiresAt,
+      });
+    });
+
+    if (!session) {
+      throw new UnauthorizedException("Your session has expired. Sign in again.");
+    }
+    return session;
+  }
+
+  async logout(refreshToken: string): Promise<void> {
+    const stored = await this.findRefreshToken(refreshToken);
+    if (!stored) return;
+    await this.prisma.withOrganization(stored.organizationId, (transaction) =>
+      this.revokeFamily(transaction, stored.familyId),
     );
   }
 
@@ -245,7 +322,7 @@ export class AuthService {
       if (!user || !organization || !membership) {
         throw new UnauthorizedException("Authentication is required.");
       }
-      return this.createTokenResponse(user, organization, membership.role);
+      return this.createTokenResponse(transaction, user, organization, membership.role);
     });
   }
 
@@ -313,11 +390,47 @@ export class AuthService {
     return payload as AccessTokenClaims;
   }
 
-  private createTokenResponse(
+  private findRefreshToken(refreshToken: string) {
+    const tokenHash = hashRefreshToken(refreshToken);
+    return this.prisma.withRefreshTokenHash(tokenHash, (transaction) =>
+      transaction.refreshToken.findUnique({ where: { tokenHash } }),
+    );
+  }
+
+  private async revokeFamily(
+    transaction: Prisma.TransactionClient,
+    familyId: string,
+  ): Promise<void> {
+    await transaction.refreshToken.updateMany({
+      where: { familyId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  /**
+   * Must run inside a transaction scoped to `organization`. Rotated tokens pass `rotation`
+   * so they keep the original expiry: a sign-in lasts at most seven days.
+   */
+  private async createTokenResponse(
+    transaction: Prisma.TransactionClient,
     user: AuthTokenResponse["user"],
     organization: AuthTokenResponse["organization"],
     role: AuthTokenResponse["role"],
-  ): AuthTokenResponse {
+    rotation?: { familyId: string; expiresAt: Date },
+  ): Promise<AuthTokenResponse> {
+    const refreshToken = randomBytes(refreshTokenBytes).toString("base64url");
+    const refreshExpiresAt =
+      rotation?.expiresAt ?? new Date(Date.now() + refreshTokenLifetimeSeconds * 1000);
+    await transaction.refreshToken.create({
+      data: {
+        organizationId: organization.id,
+        userId: user.id,
+        familyId: rotation?.familyId ?? randomUUID(),
+        tokenHash: hashRefreshToken(refreshToken),
+        expiresAt: refreshExpiresAt,
+      },
+    });
+
     const issuedAt = Math.floor(Date.now() / 1000);
     const claims: AccessTokenClaims = {
       sub: user.id,
@@ -336,6 +449,8 @@ export class AuthService {
     return {
       accessToken: `${signingInput}.${signature}`,
       expiresIn: accessTokenLifetimeSeconds,
+      refreshToken,
+      refreshExpiresIn: Math.max(1, Math.floor((refreshExpiresAt.getTime() - Date.now()) / 1000)),
       user,
       organization,
       role,

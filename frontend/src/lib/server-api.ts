@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 export const accessCookieName = "integris_access";
+export const refreshCookieName = "integris_refresh";
 
 export function backendApiUrl(path: string): string {
   const baseUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";

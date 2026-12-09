@@ -1,5 +1,6 @@
 import { ApiRequestError } from "@/lib/api-client";
 import { authSessionSchema } from "@/lib/auth-contracts";
+import { authFetch } from "@/lib/auth-fetch";
 import {
   apiKeySchema,
   createdApiKeySchema,
@@ -23,7 +24,7 @@ import {
 import { z } from "zod";
 
 async function requestProduct(path: string, init?: RequestInit): Promise<unknown> {
-  const response = await fetch(`/api/product/${path}`, {
+  const response = await authFetch(`/api/product/${path}`, {
     ...init,
     cache: "no-store",
     headers: {
@@ -192,7 +193,7 @@ export async function revokeInvitation(id: string) {
 }
 
 export async function acceptInvitation(token: string) {
-  const response = await fetch("/api/auth/invitations/accept", {
+  const response = await authFetch("/api/auth/invitations/accept", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ token }),

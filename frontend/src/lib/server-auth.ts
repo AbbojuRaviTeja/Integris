@@ -4,10 +4,12 @@ import {
   loginRequestSchema,
   registerRequestSchema,
 } from "@/lib/auth-contracts";
+import type { z } from "zod";
 import {
   accessCookieName,
   backendApiUrl,
   getErrorMessage,
+  refreshCookieName,
   serviceUnavailableResponse,
 } from "@/lib/server-api";
 
@@ -19,6 +21,11 @@ const authCookieOptions = {
   sameSite: "lax" as const,
   path: "/",
 };
+
+// The refresh token is only needed by the refresh and logout routes.
+const refreshCookieOptions = { ...authCookieOptions, path: "/api/auth" };
+
+type TokenResponse = z.infer<typeof authTokenResponseSchema>;
 
 export async function handleAuthRequest(request: Request, mode: AuthMode) {
   let body: unknown;
@@ -77,15 +84,20 @@ export async function handleAuthRequest(request: Request, mode: AuthMode) {
     );
   }
 
-  const { accessToken, expiresIn, ...session } = parsedResponse.data;
-  const response = NextResponse.json(session, { status: apiResponse.status });
-  return setAuthCookie(response, accessToken, expiresIn);
+  return sessionResponse(parsedResponse.data, apiResponse.status);
 }
 
-export function setAuthCookie(response: NextResponse, accessToken: string, expiresIn: number) {
+/** Returns the session to the browser, with both tokens kept in HttpOnly cookies. */
+export function sessionResponse(tokens: TokenResponse, status: number) {
+  const { accessToken, expiresIn, refreshToken, refreshExpiresIn, ...session } = tokens;
+  const response = NextResponse.json(session, { status });
   response.cookies.set(accessCookieName, accessToken, {
     ...authCookieOptions,
     maxAge: expiresIn,
+  });
+  response.cookies.set(refreshCookieName, refreshToken, {
+    ...refreshCookieOptions,
+    maxAge: refreshExpiresIn,
   });
   return response;
 }
@@ -97,4 +109,13 @@ export function clearAuthCookie(response: NextResponse) {
     maxAge: 0,
   });
   return response;
+}
+
+export function clearSessionCookies(response: NextResponse) {
+  response.cookies.set(refreshCookieName, "", {
+    ...refreshCookieOptions,
+    expires: new Date(0),
+    maxAge: 0,
+  });
+  return clearAuthCookie(response);
 }

@@ -32,4 +32,6 @@ export type AuthSession = {
 export type AuthTokenResponse = AuthSession & {
   accessToken: string;
   expiresIn: number;
+  refreshToken: string;
+  refreshExpiresIn: number;
 };
