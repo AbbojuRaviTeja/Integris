@@ -7,19 +7,21 @@ import {
   Prisma,
 } from "../generated/prisma/client";
 import { rulesFor, type DetectionSettings } from "../detection/rules";
-import { higher, reopenWindowMs, severityFor } from "../incidents/lifecycle";
+import { higher, largeIncidentEvents, reopenWindowMs, severityFor } from "../incidents/lifecycle";
 import { announceIncident } from "../kafka/outbox";
 import { recoveryQuietMs, targetKey } from "./failure-rules";
 
-/** Serialises changes to one failure group across concurrent workers. */
-export async function lockIncidentGroup(
+/**
+ * Lets only one transaction at a time change an integration's incidents, so two workers
+ * cannot both open the same one. One lock per integration: with a lock per failure group,
+ * one batch could hold A and wait for B while another held B and waited for A (a deadlock).
+ */
+export async function lockIncidents(
   transaction: Prisma.TransactionClient,
   organizationId: string,
   integrationId: string,
-  environment: string,
-  groupKey: string,
 ): Promise<void> {
-  const lockKey = `${organizationId}:${integrationId}:${environment}:${groupKey}`;
+  const lockKey = `${organizationId}:${integrationId}:incidents`;
   await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
 }
 
@@ -46,7 +48,7 @@ export async function openOrTouchIncident(
   signal: IncidentSignal,
 ): Promise<string> {
   const { organizationId, integrationId, environment, groupKey, eventId, timestamp } = signal;
-  await lockIncidentGroup(transaction, organizationId, integrationId, environment, groupKey);
+  await lockIncidents(transaction, organizationId, integrationId);
   const open = await transaction.incident.findFirst({
     where: {
       organizationId,
@@ -75,7 +77,7 @@ export async function openOrTouchIncident(
 
 /**
  * Opens an incident, or reopens the last one of this group if it was resolved only
- * recently. The caller must hold the group's lock.
+ * recently. The caller must hold the incident lock.
  */
 export async function createOrReopenIncident(
   transaction: Prisma.TransactionClient,
@@ -170,9 +172,14 @@ export async function addToIncident(
       severity: true,
       firstSeenAt: true,
       lastSeenAt: true,
-      _count: { select: { events: true } },
       integration: { select: { detectionSettings: { select: { settings: true } } } },
     },
+  });
+  // Counting stops where severity stops caring. An exact count would be made again for
+  // every failure, and would get slower the longer an outage lasts.
+  const events = await transaction.incidentEvent.count({
+    where: { incidentId },
+    take: largeIncidentEvents,
   });
   const lastSeenAt = seenAt > incident.lastSeenAt ? seenAt : incident.lastSeenAt;
   const settings = incident.integration.detectionSettings?.settings as
@@ -189,7 +196,7 @@ export async function addToIncident(
   });
   const impact = severityFor(baseSeverity, {
     importance: settings?.importance ?? "normal",
-    events: incident._count.events,
+    events,
     minutes: (lastSeenAt.getTime() - incident.firstSeenAt.getTime()) / 60_000,
     // Titles start with the operation's name.
     operationsAffected: new Set(alike.map((item) => item.title.split(" — ")[0])).size,
@@ -221,7 +228,7 @@ export async function resolveRecoveredIncidents(
       category: { notIn: [IncidentCategory.SCHEMA_CHANGE, IncidentCategory.ANOMALY] },
       lastSeenAt: { lte: quietSince },
     },
-    select: { id: true, environment: true, groupKey: true },
+    select: { id: true },
     orderBy: { id: "asc" },
   });
 
@@ -230,13 +237,7 @@ export async function resolveRecoveredIncidents(
 
   const resolved: string[] = [];
   for (const candidate of candidates) {
-    await lockIncidentGroup(
-      transaction,
-      organizationId,
-      integrationId,
-      candidate.environment,
-      candidate.groupKey,
-    );
+    await lockIncidents(transaction, organizationId, integrationId);
     // Read again: a new failure may have arrived while waiting for the lock.
     const incident = await transaction.incident.findUnique({
       where: { id: candidate.id },

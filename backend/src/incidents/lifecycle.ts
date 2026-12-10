@@ -12,6 +12,9 @@ export const allowedTransitions: Record<IncidentStatus, IncidentStatus[]> = {
 /** A problem that returns this soon after being resolved is the same incident. */
 export const reopenWindowMs = 60 * 60 * 1000;
 
+/** An incident with this many events counts as large. */
+export const largeIncidentEvents = 100;
+
 export type Importance = "low" | "normal" | "critical";
 
 export type Impact = {
@@ -37,7 +40,7 @@ export function severityFor(base: IncidentSeverity, impact: Impact): IncidentSev
   if (impact.importance === "critical") level += 1;
   if (impact.importance === "low") level -= 1;
   // Large or long-running.
-  if (impact.events >= 100 || impact.minutes >= 60) level += 1;
+  if (impact.events >= largeIncidentEvents || impact.minutes >= 60) level += 1;
   // Several operations failing the same way suggests the whole provider is affected.
   if (impact.operationsAffected >= 3) level += 1;
   return levels[Math.min(levels.length - 1, Math.max(0, level))]!;

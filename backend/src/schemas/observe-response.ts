@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lockIncidentGroup, openOrTouchIncident } from "../events/incident-state";
+import { lockIncidents, openOrTouchIncident } from "../events/incident-state";
 import {
   Environment,
   IncidentCategory,
@@ -44,13 +44,7 @@ export async function observeResponse(
   observed: ObservedResponse,
 ): Promise<string | null> {
   const { organizationId, integrationId, environment, targetKey, shape, timestamp } = observed;
-  await lockIncidentGroup(
-    transaction,
-    organizationId,
-    integrationId,
-    environment,
-    schemaGroup(targetKey),
-  );
+  await lockIncidents(transaction, organizationId, integrationId);
 
   const rows = await transaction.responseSchema.findMany({
     where: { integrationId, targetKey, status: { not: "SUPERSEDED" } },

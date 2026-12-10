@@ -44,11 +44,13 @@ First and last failure, total events, results by status or error, affected opera
 
 ## Never two for one problem
 
-1. Each change takes a PostgreSQL advisory lock on the fingerprint, inside the same transaction.
+1. Each change takes a PostgreSQL advisory lock on the integration, inside the same transaction.
 2. A unique index allows only one unresolved incident per fingerprint.
 3. Each event is stored once, and attached to an incident once, so a retried batch changes nothing.
 
 A test sends ten batches at the same moment and expects exactly one incident.
+
+**Why one lock per integration.** There used to be one per fingerprint. A load test with many failures showed the problem: one batch held the lock for A and waited for B, while another held B and waited for A. This is a **deadlock**. PostgreSQL ends it by cancelling one of them, and during an outage this happened so often that the worker almost stopped. With one lock, there is nothing to wait for in a circle.
 
 ## Alternatives and trade-offs
 

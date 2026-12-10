@@ -5,7 +5,7 @@ import {
   Prisma,
 } from "../generated/prisma/client";
 import { rulesFor, type AnomalyRule, type DetectionSettings } from "../detection/rules";
-import { lockIncidentGroup, openOrTouchIncident } from "../events/incident-state";
+import { lockIncidents, openOrTouchIncident } from "../events/incident-state";
 import { announceIncident } from "../kafka/outbox";
 import { findAnomaly, type Anomaly, type Metric } from "./statistics";
 
@@ -186,7 +186,7 @@ async function resolveAnomaly(
   groupKey: string,
   periodEnd: Date,
 ): Promise<string | null> {
-  await lockIncidentGroup(transaction, organizationId, integrationId, environment, groupKey);
+  await lockIncidents(transaction, organizationId, integrationId);
   const open = await transaction.incident.findFirst({
     where: {
       integrationId,

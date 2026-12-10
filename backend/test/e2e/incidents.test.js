@@ -125,6 +125,28 @@ describe("incident detection", () => {
     assert.equal(found[0]._count.events, 30);
   });
 
+  it("does not deadlock when batches report several failures in different orders", async () => {
+    const operations = ["lock-a", "lock-b", "lock-c", "lock-d"];
+    const batches = Array.from({ length: 20 }, (_, index) => {
+      // Each batch meets the operations in a different order.
+      const order = operations.map((_, step) => operations[(index + step) % operations.length]);
+      if (index % 2) order.reverse();
+      return call("POST", "/events/ingest", {
+        token: workspace.apiKey,
+        body: { events: order.flatMap((name) => [1, 2, 3].map(() => event(name, timeout))) },
+      });
+    });
+    for (const result of await Promise.all(batches)) assert.equal(result.status, 202);
+    // A deadlocked batch waits to be retried, so its events would be missing here.
+    await queue.drain();
+
+    for (const operation of operations) {
+      const found = await incidentsFor(operation);
+      assert.equal(found.length, 1);
+      assert.equal(found[0]._count.events, 60);
+    }
+  });
+
   it("only moves between stages that make sense", async () => {
     await send([1, 2, 3].map(() => event("stages", timeout)));
     const [incident] = await incidentsFor("stages");

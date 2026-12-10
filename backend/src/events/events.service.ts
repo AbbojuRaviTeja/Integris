@@ -19,7 +19,7 @@ import {
 import {
   addToIncident,
   createOrReopenIncident,
-  lockIncidentGroup,
+  lockIncidents,
   refreshIntegrationStatus,
   resolveRecoveredIncidents,
 } from "./incident-state";
@@ -81,6 +81,18 @@ export class EventsService {
             timestamp: event.timestamp ? new Date(event.timestamp) : receivedAt,
           }))
           .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+
+        // Taken now and in a fixed order, so two batches that report failures for the same
+        // integrations cannot wait for each other.
+        const failing = events.filter(({ event }) => {
+          const integration = integrationById.get(event.integrationId);
+          if (!integration?.monitoringEnabled) return false;
+          const rules = rulesFor(settingsById.get(integration.id), event.operation);
+          return detectFailure(event, integration.id, rules) !== null;
+        });
+        for (const id of [...new Set(failing.map(({ event }) => event.integrationId))].sort()) {
+          await lockIncidents(transaction, apiKey.organizationId, id);
+        }
 
         for (const { event, timestamp } of events) {
           const integration = integrationById.get(event.integrationId);
@@ -307,13 +319,7 @@ export class EventsService {
       required,
     }: RecordedFailure,
   ): Promise<{ id: string; lastSeenAt: Date } | null> {
-    await lockIncidentGroup(
-      transaction,
-      organizationId,
-      integrationId,
-      environment,
-      failure.groupKey,
-    );
+    await lockIncidents(transaction, organizationId, integrationId);
     const existing = await transaction.incident.findFirst({
       where: {
         organizationId,
