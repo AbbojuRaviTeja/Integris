@@ -154,6 +154,19 @@ export const failedBatchSchema = z.object({
   failedAt: z.string().datetime(),
 });
 
+export const responseVersionSchema = z.object({
+  id: z.string().uuid(),
+  operation: z.string(),
+  version: z.number(),
+  status: z.enum(["LEARNING", "CURRENT", "SUPERSEDED"]),
+  classification: z.enum(["BREAKING", "POTENTIALLY_BREAKING", "NON_BREAKING"]).nullable(),
+  changes: z.array(z.object({ description: z.string() })),
+  firstSeenAt: z.string().datetime(),
+  integration: z.object({ name: z.string() }),
+});
+
+export type ResponseVersion = z.infer<typeof responseVersionSchema>;
+
 export const schemaHistoryEntrySchema = z.object({
   id: z.string().uuid(),
   integrationId: z.string().uuid(),

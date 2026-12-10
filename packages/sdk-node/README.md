@@ -43,6 +43,18 @@ To report a call you have already measured:
 integris.capture({ operation: "create-charge", statusCode: 502, latencyMs: 840 });
 ```
 
+## Notice changed responses
+
+A provider can rename or remove a field while every call still succeeds. Turn this on to have Integris warn you:
+
+```js
+const integris = new IntegrisClient({ /* … */ captureResponseShape: true });
+```
+
+For successful JSON responses from `fetch`, `monitor` then reads a copy of the body and sends only its field names and types, for example `{ id: number, email: string }`. **Values are never sent.** Field names that look like data, such as an email address used as a key, are replaced with `*`.
+
+With `capture`, pass the parsed body as `responseBody`.
+
 ## Shut down
 
 Events are buffered in memory. Send what is left before your process exits:
@@ -53,7 +65,7 @@ await integris.shutdown();
 
 ## Compatibility
 
-Version 0.2.0 sends fields that older Integris servers reject, so upgrade the server before the SDK. Older SDK versions keep working with a newer server.
+Newer versions send fields that older Integris servers reject, so upgrade the server before the SDK. Older SDK versions keep working with a newer server.
 
 ## Delivery
 
@@ -65,11 +77,13 @@ Version 0.2.0 sends fields that older Integris servers reject, so upgrade the se
 
 ## What is sent
 
-Operation name, method, path, status code, latency, error code, trace ID, timestamp, SDK version and, if you give one, the version of the API you called (`apiVersion`). Request and response bodies, headers and error messages are never sent.
+Operation name, method, path, status code, latency, error code, trace ID, timestamp, SDK version and, if you give one, the version of the API you called (`apiVersion`). Request and response bodies, headers and error messages are never sent. With `captureResponseShape`, the names and types of response fields are sent as well.
 
 Paths are cleaned first: the host, query string and fragment are removed, and segments that look like IDs, email addresses or tokens are replaced. `operation` and `traceId` are sent as you provide them, so do not put personal data in them.
 
 ## Options
+
+`captureResponseShape` (default off) reports response field names and types; see above.
 
 | Option            | Default | Description                       |
 | ----------------- | ------- | --------------------------------- |

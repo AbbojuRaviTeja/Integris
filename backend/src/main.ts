@@ -17,6 +17,8 @@ async function bootstrap() {
     throw new Error("API_PORT must be an integer between 1 and 65535.");
   }
 
+  // A batch of 100 events with response shapes is larger than the default 100 kB.
+  app.useBodyParser("json", { limit: "1mb" });
   app.setGlobalPrefix("v1");
   app.useGlobalPipes(
     new ValidationPipe({

@@ -1,6 +1,8 @@
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common";
 import { IncidentStatus, Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../database/prisma.service";
+import { observeResponse } from "../schemas/observe-response";
+import { parseShape } from "../schemas/shape";
 import type { IngestEventDto } from "./events.dto";
 import type { ApiKeyPrincipal } from "./events.types";
 import {
@@ -114,7 +116,29 @@ export class EventsService {
             (successByIntegration.get(integration.id) ?? false) || succeeded,
           );
 
-          if (!failure || !integration.monitoringEnabled) {
+          if (!integration.monitoringEnabled) {
+            continue;
+          }
+          const shape = succeeded && event.responseShape ? parseShape(event.responseShape) : null;
+          if (shape) {
+            await observeResponse(transaction, {
+              organizationId: apiKey.organizationId,
+              integrationId: integration.id,
+              environment: event.environment,
+              targetKey: targetKey(
+                integration.id,
+                event.environment,
+                event.operation,
+                event.endpoint,
+              ),
+              operation: fields.operation,
+              endpoint: fields.endpoint,
+              eventId: event.eventId,
+              timestamp,
+              shape,
+            });
+          }
+          if (!failure) {
             continue;
           }
           const incident = await this.recordFailure(transaction, {

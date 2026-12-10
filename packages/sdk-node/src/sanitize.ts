@@ -1,6 +1,6 @@
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function sanitizeSegment(segment: string): string {
+export function sanitizeSegment(segment: string): string {
   if (segment.includes("@") || segment.toLowerCase().includes("%40")) return ":redacted";
   if (uuidPattern.test(segment) || /^\d{4,}$/.test(segment)) return ":id";
   // Long segments that mix letters and digits are usually tokens or record IDs.

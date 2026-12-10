@@ -1,4 +1,5 @@
 import {
+  IncidentCategory,
   IncidentSeverity,
   IncidentStatus,
   IntegrationStatus,
@@ -32,6 +33,8 @@ export async function resolveRecoveredIncidents(
     where: {
       integrationId,
       status: { not: IncidentStatus.RESOLVED },
+      // A changed response does not change back because calls succeed.
+      category: { not: IncidentCategory.SCHEMA_CHANGE },
       lastSeenAt: { lte: quietSince },
     },
     select: { id: true, environment: true, groupKey: true },

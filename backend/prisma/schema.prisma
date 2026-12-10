@@ -46,6 +46,7 @@ enum IncidentCategory {
   UNEXPECTED_STATUS
   HIGH_LATENCY
   UNKNOWN
+  SCHEMA_CHANGE
 
   @@map("incident_category")
 }
@@ -105,6 +106,7 @@ model Organization {
   auditLogs             AuditLog[]
   refreshTokens         RefreshToken[]
   failedBatches         FailedBatch[]
+  responseSchemas       ResponseSchema[]
 
   @@map("organizations")
 }
@@ -157,6 +159,7 @@ model Integration {
   apiKeys           ApiKey[]
   events            ApiEvent[]
   incidents         Incident[]
+  responseSchemas   ResponseSchema[]
 
   @@unique([id, organizationId], map: "integrations_id_organization_key")
   @@unique([organizationId, name], map: "integrations_organization_name_key")
@@ -212,6 +215,39 @@ model ApiEndpoint {
   @@unique([integrationId, method, endpoint], map: "api_endpoints_integration_method_endpoint_key")
   @@index([organizationId])
   @@map("api_endpoints")
+}
+
+enum ResponseSchemaStatus {
+  LEARNING
+  CURRENT
+  CANDIDATE
+  SUPERSEDED
+}
+
+/// One version of the shape of an endpoint's successful responses.
+model ResponseSchema {
+  id             String               @id @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  integrationId  String               @map("integration_id") @db.Uuid
+  environment    Environment
+  targetKey      String               @map("target_key")
+  operation      String
+  endpoint       String?
+  version        Int
+  status         ResponseSchemaStatus
+  shape          Json
+  observations   Int                  @default(1)
+  changes        Json?
+  classification String?
+  fingerprint    String?
+  firstSeenAt    DateTime             @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime             @map("last_seen_at") @db.Timestamptz(3)
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  integration    Integration          @relation(fields: [integrationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@index([integrationId, targetKey])
+  @@index([organizationId, lastSeenAt])
+  @@map("response_schemas")
 }
 
 enum FailedBatchStatus {

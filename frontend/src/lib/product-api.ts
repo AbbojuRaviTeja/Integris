@@ -14,6 +14,7 @@ import {
   organizationSchema,
   profileSchema,
   providerSchema,
+  responseVersionSchema,
   schemaHistoryEntrySchema,
   type ApiKeyRecord,
   type IncidentDetail,
@@ -298,6 +299,10 @@ export async function fetchFailedBatches() {
 
 export async function replayFailedBatch(id: string) {
   await requestProduct(`failed-events/${id}/replay`, { method: "POST" });
+}
+
+export async function fetchResponseVersions() {
+  return parseResponse(responseVersionSchema.array(), await requestProduct("response-schemas"));
 }
 
 export async function fetchSchemaHistory(): Promise<SchemaHistoryEntry[]> {

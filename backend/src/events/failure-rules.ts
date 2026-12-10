@@ -24,6 +24,8 @@ export const failureThresholds: Record<IncidentCategory, number> = {
   HIGH_LATENCY: 5,
   UNEXPECTED_STATUS: 5,
   UNKNOWN: 5,
+  // Not found by counting failures; see schemas/observe-response.ts.
+  SCHEMA_CHANGE: 1,
 };
 
 export type DetectedFailure = {

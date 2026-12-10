@@ -32,6 +32,7 @@ import {
   Notice,
   PageHeader,
 } from "@/components/ui";
+import { ResponseVersions } from "@/components/response-versions";
 import { TwoFactorCard } from "@/components/two-factor-card";
 
 const organizationSchema = z.object({
@@ -422,8 +423,10 @@ export function SchemaHistoryPage() {
   if (historyQuery.isError) return <div className="page-stack"><PageHeader description="Review integration configuration version history." eyebrow="INTEGRATIONS" title="Schema history" /><QueryError message={historyQuery.error.message} retry={() => void historyQuery.refetch()} /></div>;
   return (
     <div className="page-stack">
-      <PageHeader description="Review immutable snapshots of integration configuration changes." eyebrow="INTEGRATIONS" title="Schema history" />
+      <PageHeader description="See how API responses have changed, and how your integration settings have." eyebrow="INTEGRATIONS" title="Schema history" />
+      <ResponseVersions />
       <section className="settings-card">
+        <div className="settings-card-header"><h2>Integration settings</h2><p>Snapshots saved each time a configuration changes.</p></div>
         {historyQuery.data.length ? <div className="incident-rows">
           {historyQuery.data.map((entry) => (
             <article className="incident-row schema-history-row" key={entry.id}>

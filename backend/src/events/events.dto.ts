@@ -11,14 +11,16 @@ import {
   IsString,
   IsUUID,
   Max,
+  ValidateBy,
   MaxLength,
   Min,
   MinLength,
   ValidateNested,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import type { IncomingEvent } from "@integris/event-contracts";
+import type { IncomingEvent, ResponseShape } from "@integris/event-contracts";
 import { Environment } from "../generated/prisma/client";
+import { isResponseShape, maxShapeBytes } from "../schemas/shape";
 
 const supportedSchemaVersions = [1];
 
@@ -102,6 +104,20 @@ export class IngestEventDto implements IncomingEvent {
   @IsString()
   @MaxLength(32)
   apiVersion?: string;
+
+  @ApiPropertyOptional({
+    description: `Field names and types of a successful response, up to ${maxShapeBytes} bytes.`,
+    example: { type: "object", properties: { id: { type: "number" } }, required: ["id"] },
+  })
+  @IsOptional()
+  @ValidateBy({
+    name: "isResponseShape",
+    validator: {
+      validate: isResponseShape,
+      defaultMessage: () => "responseShape must contain only field names and types.",
+    },
+  })
+  responseShape?: ResponseShape;
 }
 
 export class IngestEventsDto {

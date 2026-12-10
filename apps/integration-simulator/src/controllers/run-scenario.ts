@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import { IntegrisClient, type IntegrisOptions } from "@integris/sdk-node";
 import type { Scenario } from "../scenarios";
 
@@ -20,6 +21,7 @@ export async function runScenario(
   const client = new IntegrisClient({
     ...target,
     environment: "DEVELOPMENT",
+    captureResponseShape: true,
     fetch: scenario.duplicate ? sendingTwice(send) : send,
     onError: (error, dropped) => {
       undelivered += dropped;
@@ -29,33 +31,42 @@ export async function runScenario(
   // A new run must not look like a resend of the last one.
   const run = randomUUID().slice(0, 8);
 
-  await Promise.all(
-    Array.from({ length: scenario.calls }, async (_, call) => {
-      const path = `/provider/${scenario.name}`;
-      const url = `${addressFor(scenario, providerUrl)}${path}?call=${call}`;
-      const startedAt = performance.now();
-      const details = { operation: scenario.name, method: "GET", endpoint: path, traceId: run };
-      const request = async () => {
-        const response = await fetch(url, {
-          signal: AbortSignal.timeout(scenario.timeoutMs ?? 10_000),
-        });
-        await response.text();
-        return response;
-      };
-      if (scenario.ageMs === undefined) {
-        // A failed call is the point of the exercise, so its error is not passed on.
-        await client.monitor(details, request).catch(() => undefined);
-        return;
-      }
-      const { status } = await request();
-      client.capture({
-        ...details,
-        statusCode: status,
-        latencyMs: performance.now() - startedAt,
-        timestamp: new Date(Date.now() - scenario.ageMs),
+  const makeCall = async (call: number) => {
+    const path = `/provider/${scenario.name}`;
+    const url = `${addressFor(scenario, providerUrl)}${path}?call=${call}`;
+    const startedAt = performance.now();
+    const details = { operation: scenario.name, method: "GET", endpoint: path, traceId: run };
+    const request = async () => {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(scenario.timeoutMs ?? 10_000),
       });
-    }),
-  );
+      // Wait for the whole answer, leaving it unread for the SDK to inspect.
+      await response.clone().text();
+      return response;
+    };
+    if (scenario.ageMs === undefined) {
+      // A failed call is the point of the exercise, so its error is not passed on.
+      await client.monitor(details, request).catch(() => undefined);
+      return;
+    }
+    const { status } = await request();
+    client.capture({
+      ...details,
+      statusCode: status,
+      latencyMs: performance.now() - startedAt,
+      timestamp: new Date(Date.now() - scenario.ageMs),
+    });
+  };
+  const calls = Array.from({ length: scenario.calls }, (_, call) => call);
+  if (scenario.inOrder) {
+    for (const call of calls) {
+      await makeCall(call);
+      // Keeps the timestamps apart.
+      await sleep(5);
+    }
+  } else {
+    await Promise.all(calls.map(makeCall));
+  }
   await client.shutdown();
   return {
     scenario: scenario.name,

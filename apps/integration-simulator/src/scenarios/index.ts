@@ -26,6 +26,8 @@ export type Scenario = {
   ageMs?: number;
   /** Report every event twice. */
   duplicate?: boolean;
+  /** Make the calls one after another, because their order matters. */
+  inOrder?: boolean;
 };
 
 const ok: Reply = { status: 200, body: customer };
@@ -41,13 +43,15 @@ function status(code: number, summary: string, category: string, calls = 5): Sce
   };
 }
 
+/** Answers normally often enough to be learned, then changes the response. */
 function shape(name: string, summary: string, body: unknown): Scenario {
   return {
     name,
     summary,
-    expected: "Records successful calls. Schema detection is not built yet.",
-    calls: 5,
-    reply: () => ({ status: 200, body }),
+    expected: 'Opens a "response schema changed" incident.',
+    calls: 10,
+    inOrder: true,
+    reply: (call) => (call < 5 ? ok : { status: 200, body }),
   };
 }
 

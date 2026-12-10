@@ -32,7 +32,7 @@ Then open **Incidents**. Use `run all` for every scenario, or `list` to see them
 | Changed data | `missing-field`, `renamed-field`, `type-change`, `nested-change`, `array-change`   |
 | Delivery     | `duplicate-events`, `delayed-events`                                               |
 
-The changed-data scenarios do not open incidents yet; Integris does not look at response shapes.
+Each changed-data scenario answers normally five times, so Integris learns the shape, and then changes it.
 
 ## Outages
 

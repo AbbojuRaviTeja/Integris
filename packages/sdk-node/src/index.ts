@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { EventSchemaVersion, IncomingEvent } from "@integris/event-contracts";
 import { classifyError, sanitizeEndpoint } from "./sanitize";
+import { shapeOf } from "./shape";
 
-export { classifyError, sanitizeEndpoint };
+export { classifyError, sanitizeEndpoint, shapeOf };
 
 // Written out so the published types do not depend on the contracts package; the compiler
 // still checks it against the contract where events are built.
 export type Environment = "DEVELOPMENT" | "STAGING" | "PRODUCTION";
 
 /** Sent with every event. Keep in step with `version` in package.json. */
-const sdkVersion = "0.2.0";
+const sdkVersion = "0.3.0";
 const schemaVersion: EventSchemaVersion = 1;
+/** Responses larger than this are not read to find their shape. */
+const maxInspectedBytes = 1_000_000;
 
 export interface IntegrisOptions {
   /** API key with the `events:write` scope. */
@@ -31,6 +35,11 @@ export interface IntegrisOptions {
   retryDelayMs?: number;
   /** Time limit for each request to Integris. Default 5000 ms. */
   timeoutMs?: number;
+  /**
+   * Report the field names and types of successful JSON responses, so Integris can warn you
+   * when they change. Values are never sent. Off by default.
+   */
+  captureResponseShape?: boolean;
   /** Called when delivery fails. `dropped` is the number of events permanently lost. */
   onError?: (error: Error, dropped: number) => void;
   fetch?: typeof fetch;
@@ -52,6 +61,11 @@ export interface CaptureInput extends CallDetails {
   latencyMs?: number;
   errorType?: string;
   timestamp?: Date;
+  /**
+   * The parsed body of a successful response. Only its field names and types are sent, and
+   * only when `captureResponseShape` is on.
+   */
+  responseBody?: unknown;
 }
 
 type SendResult = { delivered: true } | { delivered: false; retryable: boolean; error: Error };
@@ -63,6 +77,14 @@ function statusOf(value: unknown): number | undefined {
   return typeof found === "number" ? found : undefined;
 }
 
+/** A copy of a successful JSON `fetch` response, so reading it leaves the original intact. */
+function readableCopy(result: unknown): Response | undefined {
+  if (!(result instanceof Response) || !result.ok || result.bodyUsed) return undefined;
+  if (!result.headers.get("content-type")?.includes("json")) return undefined;
+  if (Number(result.headers.get("content-length") ?? 0) > maxInspectedBytes) return undefined;
+  return result.clone();
+}
+
 export class IntegrisClient {
   private readonly options: IntegrisOptions;
   private readonly url: string;
@@ -71,6 +93,8 @@ export class IntegrisClient {
   private readonly timer: NodeJS.Timeout;
   private queue: IncomingEvent[] = [];
   private flushing: Promise<void> = Promise.resolve();
+  /** Responses still being read for their shape. */
+  private readonly reading = new Set<Promise<void>>();
   private unreachable = false;
   private closed = false;
 
@@ -121,6 +145,10 @@ export class IntegrisClient {
     }
     if (input.traceId) event.traceId = input.traceId.slice(0, 128);
     if (input.apiVersion) event.apiVersion = input.apiVersion.slice(0, 32);
+    if (this.options.captureResponseShape && input.responseBody !== undefined) {
+      const shape = shapeOf(input.responseBody);
+      if (shape) event.responseShape = shape;
+    }
 
     this.queue.push(event);
     this.trimQueue();
@@ -133,18 +161,26 @@ export class IntegrisClient {
    */
   async monitor<T>(details: CallDetails, call: () => Promise<T>): Promise<T> {
     const startedAt = performance.now();
-    const record = (outcome: { statusCode: number | undefined; errorType?: string }) => {
+    const measure = (outcome: {
+      statusCode: number | undefined;
+      errorType?: string;
+    }): CaptureInput => {
       const { statusCode, errorType } = outcome;
-      this.capture({
+      return {
         ...details,
         latencyMs: performance.now() - startedAt,
+        timestamp: new Date(),
         ...(statusCode === undefined ? {} : { statusCode }),
         ...(errorType === undefined ? {} : { errorType }),
-      });
+      };
     };
+    const record = (outcome: { statusCode: number | undefined; errorType?: string }) =>
+      this.capture(measure(outcome));
     try {
       const result = await call();
-      record({ statusCode: statusOf(result) });
+      const body = this.options.captureResponseShape ? readableCopy(result) : undefined;
+      if (body) this.captureWithBody(measure({ statusCode: statusOf(result) }), body);
+      else record({ statusCode: statusOf(result) });
       return result;
     } catch (error) {
       const statusCode = statusOf(error);
@@ -157,15 +193,31 @@ export class IntegrisClient {
 
   /** Sends buffered events. Safe to call at any time; concurrent calls run one after another. */
   flush(): Promise<void> {
-    this.flushing = this.flushing.then(() => this.drain());
+    this.flushing = this.flushing.then(async () => {
+      await Promise.all(this.reading);
+      await this.drain();
+    });
     return this.flushing;
   }
 
   /** Stops the timer and makes a final attempt to send buffered events. */
   async shutdown(): Promise<void> {
+    await Promise.all(this.reading);
     this.closed = true;
     clearInterval(this.timer);
     await this.flush();
+  }
+
+  /** Records the call once its response has been read, without making the caller wait. */
+  private captureWithBody(input: CaptureInput, body: Response): void {
+    // Gives up on a body that never ends. The timer does not keep the process alive.
+    const tooSlow = sleep(this.options.timeoutMs ?? 5000, undefined, { ref: false });
+    const task: Promise<void> = Promise.race([body.json().catch(() => undefined), tooSlow])
+      .then((responseBody: unknown) => this.capture({ ...input, responseBody }))
+      .finally(() => {
+        this.reading.delete(task);
+      });
+    this.reading.add(task);
   }
 
   private async drain(): Promise<void> {

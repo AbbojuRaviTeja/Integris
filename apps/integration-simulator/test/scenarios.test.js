@@ -76,8 +76,9 @@ describe("simulator scenarios", () => {
   });
 
   it("changes the response shape in each data scenario", async () => {
-    const read = async (name) => (await fetch(`${simulator.url}/provider/${name}`)).json();
-    const normal = await read("healthy");
+    const read = async (name, call = 5) =>
+      (await fetch(`${simulator.url}/provider/${name}?call=${call}`)).json();
+    const normal = await read("type-change", 0);
     assert.equal(typeof normal.id, "number");
     assert.equal((await read("missing-field")).email, undefined);
     assert.equal((await read("renamed-field")).full_name, normal.name);
@@ -91,5 +92,31 @@ describe("simulator scenarios", () => {
     assert.equal(list.length, scenarios.length);
     const refused = await fetch(`${simulator.url}/scenarios/http-500/run`, { method: "POST" });
     assert.equal(refused.status, 409);
+  });
+});
+
+describe("what the simulator reports about responses", () => {
+  it("describes the old shape, then the new one, without values", async () => {
+    const simulator = await startSimulator();
+    const events = [];
+    try {
+      await runScenario(findScenario("type-change"), simulator.url, {
+        apiKey: "test",
+        baseUrl: "http://integris.test",
+        integrationId: "5f0c2a8e-0000-4000-8000-000000000000",
+        fetch: async (_url, init) => {
+          events.push(...JSON.parse(init.body).events);
+          return new Response("{}", { status: 202 });
+        },
+      });
+    } finally {
+      await simulator.close();
+    }
+    events.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    assert.deepEqual(
+      events.map((event) => event.responseShape.properties.id.type),
+      [...Array(5).fill("number"), ...Array(5).fill("string")],
+    );
+    assert.doesNotMatch(JSON.stringify(events), /ravi/i);
   });
 });

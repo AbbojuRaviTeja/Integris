@@ -12,6 +12,18 @@ export type EventSchemaVersion = 1;
 
 export type EventEnvironment = "DEVELOPMENT" | "STAGING" | "PRODUCTION";
 
+export type ShapeType = "object" | "array" | "string" | "number" | "boolean" | "null";
+
+/**
+ * The field names and types of a response, never its values. A small part of JSON Schema.
+ */
+export interface ResponseShape {
+  type: ShapeType | ShapeType[];
+  properties?: Record<string, ResponseShape>;
+  required?: string[];
+  items?: ResponseShape;
+}
+
 /** One call to a third-party API, as a sender reports it to `POST /v1/events/ingest`. */
 export interface IncomingEvent {
   /** Version of this shape. Senders that leave it out are treated as version 1. */
@@ -34,6 +46,8 @@ export interface IncomingEvent {
   sdkVersion?: string;
   /** Version of the third-party API that was called, for example `2024-06-20`. */
   apiVersion?: string;
+  /** Used to notice when a successful response changes shape. */
+  responseShape?: ResponseShape;
 }
 
 /**

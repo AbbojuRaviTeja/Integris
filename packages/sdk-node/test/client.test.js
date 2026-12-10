@@ -125,3 +125,37 @@ test("marks events with the schema, SDK and API versions", async () => {
   assert.equal(event.sdkVersion, require("../package.json").version);
   assert.equal(event.apiVersion, "2024-06-20");
 });
+
+const jsonResponse = (body) =>
+  new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+
+test("sends the shape of a response, never its values", async () => {
+  const api = fakeApi(201);
+  const sdk = client(api, { captureResponseShape: true });
+  const result = await sdk.monitor({ operation: "get-customer" }, async () =>
+    jsonResponse({
+      id: 101,
+      email: "ravi@example.com",
+      tags: ["vip", null],
+      balances: { "jo@example.com": 5 },
+    }),
+  );
+  // The caller can still read the body.
+  assert.equal((await result.json()).id, 101);
+  await sdk.shutdown();
+
+  const [event] = api.requests[0].events;
+  assert.deepEqual(event.responseShape.properties.id, { type: "number" });
+  assert.deepEqual(event.responseShape.properties.tags.items, { type: ["null", "string"] });
+  assert.deepEqual(Object.keys(event.responseShape.properties.balances.properties), ["*"]);
+  assert.doesNotMatch(JSON.stringify(event.responseShape), /ravi|jo@|vip|101/);
+});
+
+test("does not look at responses unless asked to", async () => {
+  const api = fakeApi(201);
+  const sdk = client(api);
+  await sdk.monitor({ operation: "get-customer" }, async () => jsonResponse({ id: 1 }));
+  sdk.capture({ operation: "get-customer", responseBody: { id: 1 } });
+  await sdk.shutdown();
+  assert.ok(api.requests[0].events.every((event) => event.responseShape === undefined));
+});

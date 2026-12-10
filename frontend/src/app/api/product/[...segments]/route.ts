@@ -22,6 +22,7 @@ const routes: Record<string, RegExp[]> = {
     /^profile$/,
     /^api-keys$/,
     /^schema-history$/,
+    /^response-schemas$/,
     /^failed-events$/,
     /^auth\/two-factor$/,
   ],
