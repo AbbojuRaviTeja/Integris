@@ -20,6 +20,19 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  apps/integration-simulator:
+    dependencies:
+      "@integris/sdk-node":
+        specifier: workspace:*
+        version: link:../../packages/sdk-node
+    devDependencies:
+      "@types/node":
+        specifier: 26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   backend:
     dependencies:
       "@nestjs/common":

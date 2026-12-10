@@ -12,6 +12,7 @@ Integris is an API integration failure intelligence platform that monitors third
 - [Failure recovery](docs/system-design/failure-recovery.md): retries, failed events and what happens under load
 - API reference: Swagger UI at `/docs` on the running API
 - [Node.js SDK](packages/sdk-node/README.md)
+- [Failure simulator](apps/integration-simulator/README.md): try Integris against failures on demand
 
 ## Repository Structure
 
@@ -20,6 +21,7 @@ Integris is an API integration failure intelligence platform that monitors third
 - `worker`: Background BullMQ job processor.
 - `packages/sdk-node`: Customer Node.js telemetry SDK.
 - `packages/event-contracts`: The event format shared by the SDK and the backend.
+- `apps/integration-simulator`: A fake provider that fails on command.
 - `infrastructure/docker`: Container configuration.
 - `docs`: Architecture and technical documentation.
 

@@ -1,0 +1,19 @@
+{
+  "name": "@integris/integration-simulator",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A fake third-party API that fails on command, to try out Integris.",
+  "scripts": {
+    "build": "tsc -p ../../packages/sdk-node/tsconfig.json && tsc -p tsconfig.json",
+    "typecheck": "tsc -p ../../packages/sdk-node/tsconfig.json && tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p ../../packages/sdk-node/tsconfig.json && tsc -p tsconfig.json && node --test test/*.test.js",
+    "simulate": "tsc -p ../../packages/sdk-node/tsconfig.json && tsc -p tsconfig.json && node dist/cli.js"
+  },
+  "dependencies": {
+    "@integris/sdk-node": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "5.9.3"
+  }
+}

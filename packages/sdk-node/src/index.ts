@@ -1,14 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type {
-  EventEnvironment,
-  EventSchemaVersion,
-  IncomingEvent,
-} from "@integris/event-contracts";
+import type { EventSchemaVersion, IncomingEvent } from "@integris/event-contracts";
 import { classifyError, sanitizeEndpoint } from "./sanitize";
 
 export { classifyError, sanitizeEndpoint };
 
-export type Environment = EventEnvironment;
+// Written out so the published types do not depend on the contracts package; the compiler
+// still checks it against the contract where events are built.
+export type Environment = "DEVELOPMENT" | "STAGING" | "PRODUCTION";
 
 /** Sent with every event. Keep in step with `version` in package.json. */
 const sdkVersion = "0.2.0";

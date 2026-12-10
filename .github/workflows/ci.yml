@@ -31,6 +31,9 @@ jobs:
       - name: SDK
         run: pnpm --filter @integris/sdk-node test
 
+      - name: Failure simulator
+        run: pnpm --filter @integris/integration-simulator test
+
       - name: Frontend
         run: |
           pnpm --filter @integris/frontend typecheck
