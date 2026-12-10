@@ -129,7 +129,8 @@ jobs:
             "POSTGRES_MIGRATION_PASSWORD=$(openssl rand -hex 24)" \
             "POSTGRES_APP_PASSWORD=$(openssl rand -hex 24)" \
             "JWT_ACCESS_SECRET=$(openssl rand -hex 32)" > .env.production
-          docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+          docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build \
+            --scale api=2 --scale worker=2
 
       - name: Create an account through the web app
         run: |
@@ -137,6 +138,16 @@ jobs:
           curl --fail-with-body -s http://localhost:3000/api/auth/register \
             -H "content-type: application/json" \
             -d '{"name":"Smoke Test","email":"smoke@example.com","password":"smoke-test-password-1"}'
+
+      - name: The API stays up when one of its copies dies
+        run: |
+          compose="docker compose --env-file .env.production -f docker-compose.prod.yml"
+          test "$($compose ps -q api | wc -l)" -eq 2
+          docker kill "$($compose ps -q api | head -n 1)"
+          for attempt in $(seq 1 20); do
+            curl --fail -s -o /dev/null --max-time 5 http://localhost:3001/v1/health/ready
+            sleep 0.5
+          done
 
       - name: Show container logs
         if: failure()
