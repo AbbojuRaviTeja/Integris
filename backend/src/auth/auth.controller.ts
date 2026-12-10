@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Ip,
+  Post,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import { AuthGuard } from "./auth.guard";
@@ -26,8 +36,9 @@ export class AuthController {
   @ApiOperation({ summary: "Sign in and receive a short-lived access token" })
   @ApiResponse({ status: 200, description: "Authenticated user and workspace returned." })
   @ApiResponse({ status: 401, description: "Invalid email or password." })
-  login(@Body() body: LoginDto) {
-    return this.authService.login(body);
+  @ApiResponse({ status: 429, description: "Too many wrong passwords; sign-in is paused." })
+  login(@Body() body: LoginDto, @Ip() clientAddress: string) {
+    return this.authService.login(body, clientAddress);
   }
 
   @Post("refresh")

@@ -1,5 +1,23 @@
 {
   "name": "@integris/sdk-node",
   "private": true,
-  "version": "0.0.0"
+  "version": "0.1.0",
+  "description": "Node.js SDK that reports third-party API calls to Integris.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "5.9.3"
+  }
 }

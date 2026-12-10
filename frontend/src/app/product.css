@@ -667,7 +667,7 @@ button:disabled {
   border-bottom: 1px solid #edf0f2;
   display: grid;
   gap: 12px;
-  grid-template-columns: minmax(0, 1fr) 130px 110px auto;
+  grid-template-columns: minmax(0, 1fr) 130px 110px auto auto;
   min-height: 65px;
 }
 

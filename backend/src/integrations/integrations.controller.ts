@@ -24,6 +24,7 @@ import {
   UpdateIntegrationEndpointDto,
 } from "./integrations.dto";
 import { IntegrationsService } from "./integrations.service";
+import { integrationProviders } from "./providers";
 
 type AuthenticatedRequest = Request & { auth: AuthenticatedUser };
 
@@ -38,6 +39,13 @@ export class IntegrationsController {
   @ApiOperation({ summary: "List integrations in the authenticated organization" })
   list(@Req() request: AuthenticatedRequest, @Query() query: IntegrationListQueryDto) {
     return this.integrationsService.list(request.auth, query.environment);
+  }
+
+  // Declared before ":integrationId" so "providers" is not read as an ID.
+  @Get("providers")
+  @ApiOperation({ summary: "List the supported integration providers" })
+  providers() {
+    return integrationProviders;
   }
 
   @Post()

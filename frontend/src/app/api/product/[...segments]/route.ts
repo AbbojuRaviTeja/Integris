@@ -12,6 +12,7 @@ const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const routes: Record<string, RegExp[]> = {
   GET: [
     /^integrations$/,
+    /^integrations\/providers$/,
     new RegExp(`^integrations/${uuid}$`),
     /^incidents$/,
     new RegExp(`^incidents/${uuid}$`),
@@ -27,6 +28,7 @@ const routes: Record<string, RegExp[]> = {
     new RegExp(`^integrations/${uuid}/endpoints$`),
     /^organization\/invitations$/,
     /^api-keys$/,
+    new RegExp(`^api-keys/${uuid}/rotate$`),
   ],
   PATCH: [
     /^organization$/,

@@ -12,6 +12,7 @@ import {
   memberSchema,
   organizationSchema,
   profileSchema,
+  providerSchema,
   schemaHistoryEntrySchema,
   type ApiKeyRecord,
   type IncidentDetail,
@@ -67,6 +68,10 @@ export async function fetchIntegrations(): Promise<IntegrationRecord[]> {
     integrationSchema.array(),
     await requestProduct("integrations"),
   );
+}
+
+export async function fetchProviders() {
+  return parseResponse(providerSchema.array(), await requestProduct("integrations/providers"));
 }
 
 export async function fetchIntegration(id: string): Promise<IntegrationRecord> {
@@ -238,6 +243,13 @@ export async function createApiKey(input: {
   return parseResponse(
     createdApiKeySchema,
     await requestProduct("api-keys", { method: "POST", body: JSON.stringify(input) }),
+  );
+}
+
+export async function rotateApiKey(id: string) {
+  return parseResponse(
+    createdApiKeySchema,
+    await requestProduct(`api-keys/${id}/rotate`, { method: "POST" }),
   );
 }
 

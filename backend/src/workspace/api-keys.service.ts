@@ -5,6 +5,29 @@ import { PrismaService } from "../database/prisma.service";
 import { organizationAdministrators, requireRoles } from "../common/authorization";
 import type { CreateApiKeyDto } from "./workspace.dto";
 
+const rotationGracePeriodMs = 24 * 60 * 60 * 1000;
+
+const apiKeyFields = {
+  id: true,
+  name: true,
+  prefix: true,
+  scopes: true,
+  createdAt: true,
+  expiresAt: true,
+  revokedAt: true,
+  rotatedAt: true,
+  lastUsedAt: true,
+} as const;
+
+function generateKey() {
+  const rawKey = `integris_live_${randomBytes(32).toString("base64url")}`;
+  return {
+    rawKey,
+    keyHash: createHash("sha256").update(rawKey).digest("hex"),
+    prefix: rawKey.slice(0, 24),
+  };
+}
+
 @Injectable()
 export class ApiKeysService {
   constructor(private readonly prisma: PrismaService) {}
@@ -14,16 +37,7 @@ export class ApiKeysService {
     return this.prisma.withOrganization(auth.organizationId, (transaction) =>
       transaction.apiKey.findMany({
         where: { organizationId: auth.organizationId },
-        select: {
-          id: true,
-          name: true,
-          prefix: true,
-          scopes: true,
-          createdAt: true,
-          expiresAt: true,
-          revokedAt: true,
-          lastUsedAt: true,
-        },
+        select: apiKeyFields,
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       }),
     );
@@ -31,8 +45,7 @@ export class ApiKeysService {
 
   async create(auth: AuthenticatedUser, input: CreateApiKeyDto) {
     requireRoles(auth, organizationAdministrators);
-    const rawKey = `integris_live_${randomBytes(32).toString("base64url")}`;
-    const keyHash = createHash("sha256").update(rawKey).digest("hex");
+    const { rawKey, keyHash, prefix } = generateKey();
     const expiresAt = input.expiresInDays
       ? new Date(Date.now() + input.expiresInDays * 24 * 60 * 60 * 1000)
       : null;
@@ -42,22 +55,59 @@ export class ApiKeysService {
           organizationId: auth.organizationId,
           name: input.name.trim(),
           keyHash,
-          prefix: rawKey.slice(0, 24),
+          prefix,
           scopes: [...new Set(input.scopes)],
           expiresAt,
         },
-        select: {
-          id: true,
-          name: true,
-          prefix: true,
-          scopes: true,
-          createdAt: true,
-          expiresAt: true,
-          revokedAt: true,
-          lastUsedAt: true,
-        },
+        select: apiKeyFields,
       }),
     );
+    return { ...record, key: rawKey };
+  }
+
+  /**
+   * Issues a replacement with the same name, scopes and lifetime. The old key keeps working
+   * for 24 hours (or until its own expiry, if sooner) so applications can switch over.
+   */
+  async rotate(auth: AuthenticatedUser, keyId: string) {
+    requireRoles(auth, organizationAdministrators);
+    const { rawKey, keyHash, prefix } = generateKey();
+    const record = await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+      const old = await transaction.apiKey.findUnique({ where: { id: keyId } });
+      if (!old) {
+        throw new NotFoundException("API key not found.");
+      }
+      const now = new Date();
+      if (old.revokedAt || (old.expiresAt && old.expiresAt <= now)) {
+        throw new ConflictException("Only an active API key can be rotated.");
+      }
+      const graceEnd = new Date(now.getTime() + rotationGracePeriodMs);
+      // Conditional update, so two simultaneous requests cannot both rotate the key.
+      const claimed = await transaction.apiKey.updateMany({
+        where: { id: keyId, revokedAt: null, rotatedAt: null },
+        data: {
+          rotatedAt: now,
+          expiresAt: old.expiresAt && old.expiresAt < graceEnd ? old.expiresAt : graceEnd,
+        },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException("This API key has already been rotated.");
+      }
+      return transaction.apiKey.create({
+        data: {
+          organizationId: auth.organizationId,
+          integrationId: old.integrationId,
+          name: old.name,
+          keyHash,
+          prefix,
+          scopes: old.scopes,
+          expiresAt: old.expiresAt
+            ? new Date(now.getTime() + (old.expiresAt.getTime() - old.createdAt.getTime()))
+            : null,
+        },
+        select: apiKeyFields,
+      });
+    });
     return { ...record, key: rawKey };
   }
 

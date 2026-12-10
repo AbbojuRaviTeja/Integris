@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, Param, Post, Req, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import { AuthGuard } from "../auth/auth.guard";
@@ -27,7 +38,14 @@ export class ApiKeysController {
     return this.apiKeysService.create(request.auth, body);
   }
 
+  @Post(":keyId/rotate")
+  @ApiOperation({ summary: "Replace an API key; the old one keeps working for 24 hours" })
+  rotate(@Req() request: AuthenticatedRequest, @Param("keyId") keyId: string) {
+    return this.apiKeysService.rotate(request.auth, keyId);
+  }
+
   @Delete(":keyId")
+  @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Revoke an API key" })
   async revoke(@Req() request: AuthenticatedRequest, @Param("keyId") keyId: string): Promise<void> {
     await this.apiKeysService.revoke(request.auth, keyId);

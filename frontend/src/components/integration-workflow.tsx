@@ -25,6 +25,7 @@ import {
   fetchIncidents,
   fetchIntegration,
   fetchIntegrations,
+  fetchProviders,
   updateIntegration,
   updateIntegrationEndpoint,
 } from "@/lib/product-api";
@@ -100,6 +101,10 @@ function IntegrationForm({
   cancelHref: string;
   error?: string | null;
 }) {
+  const providersQuery = useQuery({ queryKey: ["providers"], queryFn: fetchProviders });
+  // Keep the saved provider selectable while the list is still loading.
+  const providerNames =
+    providersQuery.data?.map((provider) => provider.name) ?? (initial ? [initial.provider] : []);
   const form = useForm<IntegrationFormValues>({
     resolver: zodResolver(integrationSchema),
     defaultValues: {
@@ -132,14 +137,14 @@ function IntegrationForm({
           <label htmlFor="integration-provider">Provider</label>
           <select id="integration-provider" {...form.register("provider")}>
             <option value="">Select a provider</option>
-            <option value="Generic REST API">Generic REST API</option>
-            <option value="Stripe">Stripe</option>
-            <option value="GitHub">GitHub</option>
-            <option value="Slack">Slack</option>
-            <option value="Shopify">Shopify</option>
-            <option value="Google Maps">Google Maps</option>
+            {providerNames.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
           </select>
-          <FieldError>{form.formState.errors.provider?.message}</FieldError>
+          <FieldError>
+            {form.formState.errors.provider?.message ??
+              (providersQuery.isError ? "Providers could not be loaded. Refresh to retry." : undefined)}
+          </FieldError>
         </div>
         <div className="form-field">
           <label htmlFor="integration-environment">Environment</label>

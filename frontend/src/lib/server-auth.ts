@@ -46,11 +46,16 @@ export async function handleAuthRequest(request: Request, mode: AuthMode) {
     );
   }
 
+  // The API limits wrong passwords per visitor address, so pass it along.
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) headers["x-forwarded-for"] = forwardedFor;
+
   let apiResponse: Response;
   try {
     apiResponse = await fetch(backendApiUrl(`/auth/${mode}`), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers,
       body: JSON.stringify(parsedInput.data),
       cache: "no-store",
       signal: AbortSignal.timeout(8_000),

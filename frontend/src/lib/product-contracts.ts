@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+export const providerSchema = z.object({ name: z.string(), category: z.string() });
+
 export const environmentCodeSchema = z.enum(["DEVELOPMENT", "STAGING", "PRODUCTION"]);
 export const organizationRoleSchema = z.enum(["OWNER", "ADMIN", "DEVELOPER", "VIEWER"]);
 export const integrationStatusSchema = z.enum(["HEALTHY", "DEGRADED", "FAILING", "DISABLED"]);
@@ -135,6 +137,7 @@ export const apiKeySchema = z.object({
   createdAt: z.string().datetime(),
   expiresAt: z.string().datetime().nullable(),
   revokedAt: z.string().datetime().nullable(),
+  rotatedAt: z.string().datetime().nullable(),
   lastUsedAt: z.string().datetime().nullable(),
 });
 

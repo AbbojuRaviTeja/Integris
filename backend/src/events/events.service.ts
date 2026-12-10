@@ -1,91 +1,30 @@
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common";
-import { createHash } from "node:crypto";
-import {
-  Environment,
-  IncidentCategory,
-  IncidentSeverity,
-  IncidentStatus,
-  IntegrationStatus,
-  Prisma,
-} from "../generated/prisma/client";
+import { IncidentStatus, Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../database/prisma.service";
 import type { IngestEventDto } from "./events.dto";
 import type { ApiKeyPrincipal } from "./events.types";
+import {
+  detectFailure,
+  failureThresholds,
+  failureWindowMs,
+  reachesThreshold,
+  targetKey,
+  type DetectedFailure,
+} from "./failure-rules";
+import {
+  lockIncidentGroup,
+  refreshIntegrationStatus,
+  resolveRecoveredIncidents,
+} from "./incident-state";
 
-type DetectedFailure = {
-  category: IncidentCategory;
-  severity: IncidentSeverity;
-  title: string;
-  description: string;
-  groupKey: string;
+type RecordedFailure = {
+  organizationId: string;
+  integrationId: string;
+  environment: IngestEventDto["environment"];
+  eventId: string;
+  timestamp: Date;
+  failure: DetectedFailure;
 };
-
-function isUniqueConstraint(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
-}
-
-function detectFailure(event: IngestEventDto, integrationId: string): DetectedFailure | null {
-  const errorType = (event.errorType ?? "").toUpperCase();
-  const status = event.statusCode;
-  let category: IncidentCategory | null = null;
-  let severity: IncidentSeverity = IncidentSeverity.MEDIUM;
-
-  if (status === 401 || /AUTHENTICATION|UNAUTHORIZED|CREDENTIAL/.test(errorType)) {
-    category = IncidentCategory.AUTHENTICATION;
-    severity = IncidentSeverity.HIGH;
-  } else if (status === 403 || /PERMISSION|FORBIDDEN/.test(errorType)) {
-    category = IncidentCategory.PERMISSION;
-    severity = IncidentSeverity.HIGH;
-  } else if (status === 429 || /RATE.?LIMIT/.test(errorType)) {
-    category = IncidentCategory.RATE_LIMIT;
-  } else if (/TIMEOUT/.test(errorType)) {
-    category = IncidentCategory.TIMEOUT;
-    severity = IncidentSeverity.HIGH;
-  } else if (/DNS/.test(errorType)) {
-    category = IncidentCategory.DNS;
-    severity = IncidentSeverity.HIGH;
-  } else if (/TLS|CERTIFICATE/.test(errorType)) {
-    category = IncidentCategory.TLS;
-    severity = IncidentSeverity.HIGH;
-  } else if (/CONNECTION|ECONN/.test(errorType)) {
-    category = IncidentCategory.CONNECTION;
-    severity = IncidentSeverity.HIGH;
-  } else if (status !== undefined && status >= 500) {
-    category = IncidentCategory.PROVIDER_SERVER_ERROR;
-    severity = IncidentSeverity.HIGH;
-  } else if (event.latencyMs !== undefined && event.latencyMs >= 3_000) {
-    category = IncidentCategory.HIGH_LATENCY;
-  } else if (status !== undefined && status >= 400) {
-    category = IncidentCategory.UNEXPECTED_STATUS;
-  } else if (errorType) {
-    category = IncidentCategory.UNKNOWN;
-  }
-
-  if (!category) {
-    return null;
-  }
-  const endpoint = event.endpoint ?? event.operation;
-  const groupKey = createHash("sha256")
-    .update(
-      [
-        integrationId,
-        event.environment,
-        category,
-        event.operation.trim().toLowerCase(),
-        endpoint.trim().toLowerCase(),
-      ].join(":"),
-    )
-    .digest("hex");
-  const label = category.toLowerCase().replace(/_/g, " ");
-  const statusText = status === undefined ? "" : ` (HTTP ${status})`;
-  return {
-    category,
-    severity,
-    title: `${event.operation.trim()} — ${label}`,
-    description: `Detected ${label}${statusText} on ${endpoint}.`,
-    groupKey,
-  };
-}
 
 @Injectable()
 export class EventsService {
@@ -112,27 +51,33 @@ export class EventsService {
         );
         let accepted = 0;
         let duplicates = 0;
-        const createdIncidentIds = new Set<string>();
-        const signalByIntegration = new Map<
-          string,
-          { successObserved: boolean; eventsAccepted: boolean }
-        >();
+        // Incident ID to the latest failure it received in this batch.
+        const touchedIncidents = new Map<string, { integrationId: string; lastSeenAt: Date }>();
+        const successByIntegration = new Map<string, boolean>();
 
-        for (const event of input) {
+        const events = input
+          .map((event) => ({
+            event,
+            timestamp: event.timestamp ? new Date(event.timestamp) : new Date(),
+          }))
+          .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+
+        for (const { event, timestamp } of events) {
           const integration = integrationById.get(event.integrationId);
           if (!integration) {
             throw new BadRequestException("Integration not found.");
           }
-          const eventTimestamp = event.timestamp ? new Date(event.timestamp) : new Date();
-          if (eventTimestamp.getTime() > Date.now() + 5 * 60 * 1000) {
+          if (timestamp.getTime() > Date.now() + 5 * 60 * 1000) {
             throw new BadRequestException(
               "Event timestamps cannot be more than five minutes in the future.",
             );
           }
-          let storedEvent;
-          try {
-            storedEvent = await transaction.apiEvent.create({
-              data: {
+          const failure = detectFailure(event, integration.id);
+          // ON CONFLICT DO NOTHING: a failed INSERT would abort the whole PostgreSQL
+          // transaction, so duplicates must not raise.
+          const inserted = await transaction.apiEvent.createMany({
+            data: [
+              {
                 organizationId: apiKey.organizationId,
                 integrationId: integration.id,
                 eventId: event.eventId,
@@ -143,136 +88,190 @@ export class EventsService {
                 statusCode: event.statusCode ?? null,
                 latencyMs: event.latencyMs ?? null,
                 errorType: event.errorType ?? null,
-                timestamp: eventTimestamp,
+                timestamp,
                 environment: event.environment,
                 traceId: event.traceId ?? null,
+                targetKey: targetKey(
+                  integration.id,
+                  event.environment,
+                  event.operation,
+                  event.endpoint,
+                ),
+                failureGroupKey: failure?.groupKey ?? null,
               },
-              select: { eventId: true, timestamp: true },
-            });
-          } catch (error) {
-            if (isUniqueConstraint(error)) {
-              duplicates += 1;
-              continue;
-            }
-            throw error;
+            ],
+            skipDuplicates: true,
+          });
+          if (inserted.count === 0) {
+            duplicates += 1;
+            continue;
           }
           accepted += 1;
-          const signal = signalByIntegration.get(integration.id) ?? {
-            successObserved: false,
-            eventsAccepted: false,
-          };
-          signal.eventsAccepted = true;
-          signal.successObserved ||=
+          const succeeded =
+            !failure &&
             event.statusCode !== undefined &&
             event.statusCode >= 200 &&
-            event.statusCode < 400 &&
-            !event.errorType;
-          signalByIntegration.set(integration.id, signal);
+            event.statusCode < 400;
+          successByIntegration.set(
+            integration.id,
+            (successByIntegration.get(integration.id) ?? false) || succeeded,
+          );
 
-          if (!integration.monitoringEnabled) {
+          if (!failure || !integration.monitoringEnabled) {
             continue;
           }
-          const failure = detectFailure(event, integration.id);
-          if (!failure) {
-            continue;
-          }
-          const lockKey = `${apiKey.organizationId}:${integration.id}:${event.environment}:${failure.groupKey}`;
-          await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
-          const existingIncident = await transaction.incident.findFirst({
-            where: {
-              organizationId: apiKey.organizationId,
-              integrationId: integration.id,
-              environment: event.environment,
-              groupKey: failure.groupKey,
-              status: { not: IncidentStatus.RESOLVED },
-            },
-            orderBy: { lastSeenAt: "desc" },
-            select: { id: true, lastSeenAt: true },
+          const incident = await this.recordFailure(transaction, {
+            organizationId: apiKey.organizationId,
+            integrationId: integration.id,
+            environment: event.environment,
+            eventId: event.eventId,
+            timestamp,
+            failure,
           });
-          const incident = existingIncident
-            ? await transaction.incident.update({
-                where: { id: existingIncident.id },
-                data: {
-                  lastSeenAt:
-                    storedEvent.timestamp > existingIncident.lastSeenAt
-                      ? storedEvent.timestamp
-                      : existingIncident.lastSeenAt,
-                },
-                select: { id: true },
-              })
-            : await transaction.incident.create({
-                data: {
-                  organizationId: apiKey.organizationId,
-                  integrationId: integration.id,
-                  title: failure.title,
-                  description: failure.description,
-                  category: failure.category,
-                  severity: failure.severity,
-                  status: IncidentStatus.OPEN,
-                  environment: event.environment,
-                  groupKey: failure.groupKey,
-                  firstSeenAt: storedEvent.timestamp,
-                  lastSeenAt: storedEvent.timestamp,
-                },
-                select: { id: true },
-              });
-          if (!existingIncident) {
-            await transaction.incidentStatusHistory.create({
-              data: {
-                organizationId: apiKey.organizationId,
-                incidentId: incident.id,
-                toStatus: IncidentStatus.OPEN,
-              },
+          if (incident) {
+            touchedIncidents.set(incident.id, {
+              integrationId: integration.id,
+              lastSeenAt: incident.lastSeenAt,
             });
           }
-          await transaction.incidentEvent.create({
-            data: {
-              organizationId: apiKey.organizationId,
-              incidentId: incident.id,
-              eventId: storedEvent.eventId,
-            },
-          });
-          createdIncidentIds.add(incident.id);
         }
 
-        for (const [integrationId, signal] of signalByIntegration) {
-          const integration = integrationById.get(integrationId);
-          if (!integration?.monitoringEnabled || !signal.eventsAccepted) {
+        const resolved: string[] = [];
+        for (const [integrationId, successObserved] of successByIntegration) {
+          if (!integrationById.get(integrationId)?.monitoringEnabled) {
             continue;
           }
-          const activeIncidents = await transaction.incident.findMany({
-            where: {
-              integrationId,
-              status: { not: IncidentStatus.RESOLVED },
-            },
-            select: { severity: true },
-          });
-          const status = activeIncidents.some(
-            (incident) =>
-              incident.severity === IncidentSeverity.HIGH ||
-              incident.severity === IncidentSeverity.CRITICAL,
-          )
-            ? IntegrationStatus.FAILING
-            : activeIncidents.length > 0
-              ? IntegrationStatus.DEGRADED
-              : signal.successObserved
-                ? IntegrationStatus.HEALTHY
-                : undefined;
-          if (status) {
-            await transaction.integration.update({
-              where: { id: integrationId },
-              data: { status, updatedAt: new Date() },
-            });
+          if (successObserved) {
+            resolved.push(
+              ...(await resolveRecoveredIncidents(
+                transaction,
+                apiKey.organizationId,
+                integrationId,
+              )),
+            );
           }
+          await refreshIntegrationStatus(transaction, integrationId, successObserved);
         }
 
         return {
           accepted,
           duplicates,
-          incidents: [...createdIncidentIds],
+          incidents: [...touchedIncidents.keys()],
+          resolved,
+          recoveryChecks: [...touchedIncidents.values()],
         };
       },
       { maxWait: 10_000, timeout: 30_000 },
     );
+  }
+
+  /** Resolves anything that has recovered since its last failure. */
+  async checkRecovery(organizationId: string, integrationId: string) {
+    return this.prisma.withOrganization(organizationId, async (transaction) => {
+      const integration = await transaction.integration.findUnique({
+        where: { id: integrationId },
+        select: { monitoringEnabled: true },
+      });
+      if (!integration?.monitoringEnabled) {
+        return { resolved: [] };
+      }
+      const resolved = await resolveRecoveredIncidents(transaction, organizationId, integrationId);
+      if (resolved.length > 0) {
+        await refreshIntegrationStatus(transaction, integrationId, true);
+      }
+      return { resolved };
+    });
+  }
+
+  /**
+   * Adds a failure to its open incident, or opens one once enough failures have piled up.
+   * Returns null while the failure is still below the threshold.
+   */
+  private async recordFailure(
+    transaction: Prisma.TransactionClient,
+    { organizationId, integrationId, environment, eventId, timestamp, failure }: RecordedFailure,
+  ): Promise<{ id: string; lastSeenAt: Date } | null> {
+    await lockIncidentGroup(
+      transaction,
+      organizationId,
+      integrationId,
+      environment,
+      failure.groupKey,
+    );
+    const existing = await transaction.incident.findFirst({
+      where: {
+        organizationId,
+        integrationId,
+        environment,
+        groupKey: failure.groupKey,
+        status: { not: IncidentStatus.RESOLVED },
+      },
+      orderBy: { lastSeenAt: "desc" },
+      select: { id: true, lastSeenAt: true },
+    });
+    if (existing) {
+      const lastSeenAt = timestamp > existing.lastSeenAt ? timestamp : existing.lastSeenAt;
+      await transaction.incident.update({ where: { id: existing.id }, data: { lastSeenAt } });
+      await transaction.incidentEvent.create({
+        data: { organizationId, incidentId: existing.id, eventId },
+      });
+      return { id: existing.id, lastSeenAt };
+    }
+
+    // Failures already attached to a resolved incident do not count again.
+    const recent = await transaction.apiEvent.findMany({
+      where: {
+        integrationId,
+        environment,
+        failureGroupKey: failure.groupKey,
+        timestamp: {
+          gte: new Date(timestamp.getTime() - failureWindowMs),
+          lte: new Date(timestamp.getTime() + failureWindowMs),
+        },
+        incidentEvents: { none: {} },
+      },
+      orderBy: { timestamp: "asc" },
+      select: { eventId: true, timestamp: true },
+    });
+    const first = recent[0];
+    const last = recent[recent.length - 1];
+    if (
+      !first ||
+      !last ||
+      !reachesThreshold(
+        recent.map((event) => event.timestamp),
+        failureThresholds[failure.category],
+      )
+    ) {
+      return null;
+    }
+
+    const incident = await transaction.incident.create({
+      data: {
+        organizationId,
+        integrationId,
+        title: failure.title,
+        description: failure.description,
+        category: failure.category,
+        severity: failure.severity,
+        status: IncidentStatus.OPEN,
+        environment,
+        groupKey: failure.groupKey,
+        firstSeenAt: first.timestamp,
+        lastSeenAt: last.timestamp,
+      },
+      select: { id: true, lastSeenAt: true },
+    });
+    await transaction.incidentStatusHistory.create({
+      data: { organizationId, incidentId: incident.id, toStatus: IncidentStatus.OPEN },
+    });
+    await transaction.incidentEvent.createMany({
+      data: recent.map((event) => ({
+        organizationId,
+        incidentId: incident.id,
+        eventId: event.eventId,
+      })),
+    });
+    return incident;
   }
 }

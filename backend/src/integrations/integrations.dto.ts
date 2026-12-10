@@ -13,6 +13,7 @@ import {
   MinLength,
 } from "class-validator";
 import { Environment } from "../generated/prisma/client";
+import { integrationProviderNames } from "./providers";
 
 const endpointMethods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
@@ -23,10 +24,8 @@ export class CreateIntegrationDto {
   @MaxLength(60)
   name!: string;
 
-  @ApiProperty({ maxLength: 80 })
-  @IsString()
-  @MinLength(2)
-  @MaxLength(80)
+  @ApiProperty({ enum: integrationProviderNames })
+  @IsIn(integrationProviderNames)
   provider!: string;
 
   @ApiPropertyOptional({ enum: Environment })
@@ -48,11 +47,9 @@ export class UpdateIntegrationDto {
   @MaxLength(60)
   name?: string;
 
-  @ApiPropertyOptional({ maxLength: 80 })
+  @ApiPropertyOptional({ enum: integrationProviderNames })
   @IsOptional()
-  @IsString()
-  @MinLength(2)
-  @MaxLength(80)
+  @IsIn(integrationProviderNames)
   provider?: string;
 
   @ApiPropertyOptional({ enum: Environment })

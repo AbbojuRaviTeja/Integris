@@ -1,11 +1,15 @@
 import { ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // The web app calls this API from the same host or private network and forwards the
+  // visitor's address, which the sign-in limit needs. Public callers are not trusted.
+  app.set("trust proxy", "loopback, uniquelocal");
   const config = app.get(ConfigService);
   const port = Number(config.get("API_PORT", "3001"));
 

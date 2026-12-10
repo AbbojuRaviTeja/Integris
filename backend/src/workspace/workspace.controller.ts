@@ -1,4 +1,16 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import { AuthGuard } from "../auth/auth.guard";
@@ -62,6 +74,7 @@ export class WorkspaceController {
   }
 
   @Delete("organization/members/:userId")
+  @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Remove a member from the organization" })
   async removeMember(
     @Req() request: AuthenticatedRequest,
@@ -89,6 +102,7 @@ export class WorkspaceController {
   }
 
   @Delete("organization/invitations/:invitationId")
+  @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Revoke a pending invitation" })
   async revokeInvitation(
     @Req() request: AuthenticatedRequest,

@@ -18,6 +18,7 @@ import {
   fetchSchemaHistory,
   removeMember,
   revokeApiKey,
+  rotateApiKey,
   revokeInvitation,
   updateMemberRole,
   updateOrganization,
@@ -262,6 +263,7 @@ export function ApiKeysPage() {
   const [lifetime, setLifetime] = useState<"never" | "30" | "90">("never");
   const [generatedKey, setGeneratedKey] = useState<string | null>(null);
   const [keyToRevoke, setKeyToRevoke] = useState<ApiKeyRecord | null>(null);
+  const [keyToRotate, setKeyToRotate] = useState<ApiKeyRecord | null>(null);
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
   const createKey = useMutation({
     mutationFn: createApiKey,
@@ -271,6 +273,15 @@ export function ApiKeysPage() {
       setCopyMessage(null);
       await queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys });
     },
+  });
+  const rotateKey = useMutation({
+    mutationFn: rotateApiKey,
+    onSuccess: async (created) => {
+      setGeneratedKey(created.key);
+      setCopyMessage(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys });
+    },
+    onSettled: () => setKeyToRotate(null),
   });
   const deleteKey = useMutation({
     mutationFn: revokeApiKey,
@@ -291,7 +302,7 @@ export function ApiKeysPage() {
     <div className="page-stack">
       <PageHeader description="Create and revoke credentials used to access the Integris APIs." eyebrow="DEVELOPER TOOLS" title="API keys" />
       <Notice title="Treat keys like passwords" variant="warning">A new key is shown only once. Copy and store it securely; Integris stores only its hash.</Notice>
-      <MutationError error={createKey.error ?? deleteKey.error} />
+      <MutationError error={createKey.error ?? rotateKey.error ?? deleteKey.error} />
       <div className="settings-layout">
         <SettingsNavigation current="api-keys" />
         <div className="settings-content">
@@ -335,6 +346,9 @@ export function ApiKeysPage() {
                   </div>
                   <span className="api-key-meta">{new Date(key.createdAt).toLocaleDateString()}</span>
                   <span className={`api-key-meta ${key.revokedAt ? "key-revoked" : ""}`}>{key.revokedAt ? "Revoked" : "Not revoked"}</span>
+                  {!key.revokedAt && !key.rotatedAt && (!key.expiresAt || new Date(key.expiresAt) > new Date()) ? (
+                    <button aria-label={`Rotate ${key.name}`} className="button button-secondary" disabled={rotateKey.isPending} onClick={() => setKeyToRotate(key)} type="button">Rotate</button>
+                  ) : <span className="api-key-meta">{key.rotatedAt ? "Rotated" : ""}</span>}
                   {key.revokedAt ? <span aria-hidden="true" className="icon-button"><Shield size={15} /></span> : (
                     <button aria-label={`Revoke ${key.name}`} className="icon-button table-action" onClick={() => setKeyToRevoke(key)} type="button"><Trash2 size={15} /></button>
                   )}
@@ -345,6 +359,9 @@ export function ApiKeysPage() {
           <Link className="text-link" href="/docs">Read API documentation <ArrowUpRight size={14} /></Link>
         </div>
       </div>
+      <ConfirmDialog confirmLabel="Rotate key" description={`Create a new key to replace ${keyToRotate?.name ?? "this API key"}? The old key keeps working for up to 24 hours.`}
+        onCancel={() => setKeyToRotate(null)} onConfirm={() => keyToRotate && !rotateKey.isPending && rotateKey.mutate(keyToRotate.id)}
+        open={Boolean(keyToRotate)} title="Rotate API key" />
       <ConfirmDialog confirmLabel="Revoke key" description={`Revoke ${keyToRevoke?.name ?? "this API key"}? Applications using it will no longer be able to authenticate.`} destructive
         onCancel={() => setKeyToRevoke(null)} onConfirm={() => keyToRevoke && deleteKey.mutate(keyToRevoke.id)}
         open={Boolean(keyToRevoke)} title="Revoke API key" />

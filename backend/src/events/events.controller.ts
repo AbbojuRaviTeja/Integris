@@ -1,10 +1,10 @@
-import { Body, Controller, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import { ApiKeyGuard } from "./api-key.guard";
 import { RequireApiKeyScopes } from "./api-key-scopes.decorator";
+import { EventIngestionService } from "./event-ingestion.service";
 import { IngestEventsDto } from "./events.dto";
-import { EventsService } from "./events.service";
 import type { ApiKeyPrincipal } from "./events.types";
 
 type ApiKeyRequest = Request & { apiKey: ApiKeyPrincipal };
@@ -14,16 +14,15 @@ type ApiKeyRequest = Request & { apiKey: ApiKeyPrincipal };
 @UseGuards(ApiKeyGuard)
 @Controller("events")
 export class EventsController {
-  constructor(private readonly eventsService: EventsService) {}
+  constructor(private readonly ingestion: EventIngestionService) {}
 
   @Post("ingest")
   @RequireApiKeyScopes("events:write")
-  @ApiOperation({ summary: "Ingest up to 100 integration events idempotently" })
-  @ApiResponse({
-    status: 201,
-    description: "Accepted event count, duplicate count, and affected incident IDs.",
-  })
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({ summary: "Queue up to 100 integration events for processing" })
+  @ApiResponse({ status: 202, description: "Number of events queued." })
+  @ApiResponse({ status: 429, description: "The API key exceeded its events-per-minute limit." })
   ingest(@Req() request: ApiKeyRequest, @Body() body: IngestEventsDto) {
-    return this.eventsService.ingest(request.apiKey, body.events);
+    return this.ingestion.accept(request.apiKey, body.events);
   }
 }

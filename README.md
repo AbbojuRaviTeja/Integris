@@ -18,7 +18,11 @@ Integris is an API integration failure intelligence platform that monitors third
 
 The Next.js frontend includes public pages, backend-backed registration/sign-in, and API-backed workflows for integrations/endpoints, incidents, organization settings, members/invitations, API keys, profile, and schema history. Dashboard metrics and integration health derive from ingested telemetry; no values are fabricated when event data is absent.
 
-Provider polling is not performed. Applications send telemetry to `POST /v1/events/ingest` using an API key with the `events:write` scope. Ingestion deduplicates organization event IDs and deterministically groups failures into incidents. Invitation links are generated in the workspace; an email delivery service is not configured. Authentication credentials are sent to the backend; the frontend keeps the access and refresh tokens only in HttpOnly cookies and renews an expired session automatically.
+Provider polling is not performed. Applications send telemetry to `POST /v1/events/ingest` using an API key with the `events:write` scope, either directly or with the [Node.js SDK](packages/sdk-node/README.md). The API queues events in Redis and the [worker](worker/README.md) processes them, deduplicating organization event IDs and deterministically grouping failures into incidents. Each API key is limited to `INGEST_RATE_LIMIT_PER_MINUTE` events (default 6000).
+
+An incident opens when failures of one kind on one endpoint reach a threshold within five minutes: 3 for timeouts, server errors, connection, DNS and TLS errors, and 5 for everything else, including authentication and permission errors. It resolves by itself after ten minutes without failures, once a call to that endpoint has succeeded. The rules are in [failure-rules.ts](backend/src/events/failure-rules.ts).
+
+Five wrong passwords for one email from one address within 15 minutes pause sign-in for 15 minutes (20 across all addresses). This needs Redis. Invitation links are generated in the workspace; an email delivery service is not configured. Authentication credentials are sent to the backend; the frontend keeps the access and refresh tokens only in HttpOnly cookies and renews an expired session automatically.
 
 Run the frontend locally:
 
@@ -36,7 +40,7 @@ pnpm --filter @integris/frontend build
 
 ## Backend Status
 
-The NestJS API exposes authentication (`/v1/auth`), an organization-scoped dashboard (`/v1/dashboard/summary`), integration/endpoint CRUD (`/v1/integrations`), incidents and status history (`/v1/incidents`), organization/profile/member/invitation management, API-key issuance/revocation (`/v1/api-keys`), versioned schema history (`/v1/schema-history`), and scoped event ingestion (`POST /v1/events/ingest`). Health/readiness and Swagger UI are available at `/v1/health`, `/v1/health/ready`, and `/docs`. Passwords are hashed with scrypt; access tokens are signed with `JWT_ACCESS_SECRET`, expire after 15 minutes, and are validated against current organization membership on each protected request. Single-use refresh tokens (`/v1/auth/refresh`) are stored as hashes and rotated on every use for up to seven days; reusing a spent token, or calling `/v1/auth/logout`, revokes that sign-in. Tenant-owned records continue to use PostgreSQL row-level security.
+The NestJS API exposes authentication (`/v1/auth`), an organization-scoped dashboard (`/v1/dashboard/summary`), integration/endpoint CRUD (`/v1/integrations`) with a provider registry (`/v1/integrations/providers`), incidents and status history (`/v1/incidents`), organization/profile/member/invitation management, API-key issuance/rotation/revocation (`/v1/api-keys`), versioned schema history (`/v1/schema-history`), and scoped, rate-limited event ingestion (`POST /v1/events/ingest`). Health/readiness and Swagger UI are available at `/v1/health`, `/v1/health/ready`, and `/docs`. Passwords are hashed with scrypt; access tokens are signed with `JWT_ACCESS_SECRET`, expire after 15 minutes, and are validated against current organization membership on each protected request. Single-use refresh tokens (`/v1/auth/refresh`) are stored as hashes and rotated on every use for up to seven days; reusing a spent token, or calling `/v1/auth/logout`, revokes that sign-in. Tenant-owned records continue to use PostgreSQL row-level security.
 
 Run the backend locally:
 
@@ -45,9 +49,11 @@ Copy-Item .env.example .env
 # Set distinct local passwords for the migration and application database users.
 # Generate a unique JWT access secret and set JWT_ACCESS_SECRET in .env:
 node -p "require('node:crypto').randomBytes(32).toString('base64url')"
-docker compose up -d postgres
+docker compose up -d postgres redis
 pnpm --filter @integris/backend db:migrate:dev
 pnpm --filter @integris/backend dev
+# In a second terminal, start the worker that processes events:
+pnpm --filter @integris/worker dev
 ```
 
 Verify the API:

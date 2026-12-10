@@ -16,6 +16,7 @@ import {
 } from "node:crypto";
 import { isUUID } from "class-validator";
 import { PrismaService } from "../database/prisma.service";
+import { LoginThrottleService } from "./login-throttle.service";
 import type { AccessTokenClaims, AuthSession, AuthTokenResponse } from "./auth.types";
 
 const accessTokenLifetimeSeconds = 15 * 60;
@@ -106,6 +107,7 @@ export class AuthService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly loginThrottle: LoginThrottleService,
     config: ConfigService,
   ) {
     const secret = config.getOrThrow<string>("JWT_ACCESS_SECRET");
@@ -173,8 +175,13 @@ export class AuthService {
     );
   }
 
-  async login(input: { email: string; password: string }): Promise<AuthTokenResponse> {
+  async login(
+    input: { email: string; password: string },
+    clientAddress: string,
+  ): Promise<AuthTokenResponse> {
     const email = input.email.trim().toLowerCase();
+    // Applies to unknown emails too, so the limit does not reveal which accounts exist.
+    const attempt = await this.loginThrottle.begin(email, clientAddress);
     const user = await this.prisma.user.findUnique({
       where: { email },
       select: { id: true, email: true, name: true, passwordHash: true },
@@ -184,8 +191,10 @@ export class AuthService {
       : await derivePasswordKey(input.password, dummyPasswordSalt).then(() => false);
 
     if (!user || !passwordMatches) {
+      await this.loginThrottle.failed(attempt);
       throw new UnauthorizedException("Invalid email or password.");
     }
+    await this.loginThrottle.succeeded(attempt);
 
     const membership = await this.prisma.withUser(user.id, (transaction) =>
       transaction.membership.findFirst({

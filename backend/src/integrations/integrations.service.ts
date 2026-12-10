@@ -108,7 +108,7 @@ export class IntegrationsService {
           data: {
             organizationId: auth.organizationId,
             name: input.name.trim(),
-            provider: input.provider.trim(),
+            provider: input.provider,
             environment: input.environment ?? Environment.DEVELOPMENT,
             monitoringEnabled,
             status: monitoringEnabled ? "DEGRADED" : "DISABLED",
@@ -138,7 +138,7 @@ export class IntegrationsService {
           where: { id: integrationId },
           data: {
             ...(input.name === undefined ? {} : { name: input.name.trim() }),
-            ...(input.provider === undefined ? {} : { provider: input.provider.trim() }),
+            ...(input.provider === undefined ? {} : { provider: input.provider }),
             ...(input.environment === undefined ? {} : { environment: input.environment }),
             ...(input.monitoringEnabled === undefined
               ? {}
@@ -290,7 +290,7 @@ export class IntegrationsService {
     integrationId: string,
   ): Promise<void> {
     const lockKey = `${organizationId}:${integrationId}`;
-    await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+    await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
     const integration = await transaction.integration.findUniqueOrThrow({
       where: { id: integrationId },
       include: { endpoints: { orderBy: [{ method: "asc" }, { endpoint: "asc" }] } },

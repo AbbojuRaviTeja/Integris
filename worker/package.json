@@ -3,9 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "scripts": {
-    "dev": "echo \"Worker workspace - framework setup pending\"",
-    "build": "echo \"Worker build - framework setup pending\"",
-    "lint": "echo \"Worker lint - framework setup pending\"",
-    "test": "echo \"Worker tests - framework setup pending\""
+    "dev": "corepack pnpm --filter @integris/backend worker:dev",
+    "start": "corepack pnpm --filter @integris/backend worker:prod"
   }
 }

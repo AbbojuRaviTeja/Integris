@@ -133,7 +133,7 @@ export class WorkspaceService {
 
     return this.prisma.withOrganization(auth.organizationId, async (transaction) => {
       const lockKey = `${auth.organizationId}:${email}`;
-      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+      await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
       const existingMember = await transaction.membership.findFirst({
         where: { organizationId: auth.organizationId, user: { email } },
         select: { id: true },

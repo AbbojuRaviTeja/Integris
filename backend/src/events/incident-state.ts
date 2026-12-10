@@ -1,0 +1,130 @@
+import {
+  IncidentSeverity,
+  IncidentStatus,
+  IntegrationStatus,
+  Prisma,
+} from "../generated/prisma/client";
+import { recoveryQuietMs, targetKey } from "./failure-rules";
+
+/** Serialises changes to one failure group across concurrent workers. */
+export async function lockIncidentGroup(
+  transaction: Prisma.TransactionClient,
+  organizationId: string,
+  integrationId: string,
+  environment: string,
+  groupKey: string,
+): Promise<void> {
+  const lockKey = `${organizationId}:${integrationId}:${environment}:${groupKey}`;
+  await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+}
+
+/**
+ * Resolves incidents that have been quiet long enough and whose endpoint has succeeded
+ * since the last failure. Returns the IDs it resolved.
+ */
+export async function resolveRecoveredIncidents(
+  transaction: Prisma.TransactionClient,
+  organizationId: string,
+  integrationId: string,
+): Promise<string[]> {
+  const quietSince = new Date(Date.now() - recoveryQuietMs);
+  const candidates = await transaction.incident.findMany({
+    where: {
+      integrationId,
+      status: { not: IncidentStatus.RESOLVED },
+      lastSeenAt: { lte: quietSince },
+    },
+    select: { id: true, environment: true, groupKey: true },
+    orderBy: { id: "asc" },
+  });
+
+  const resolved: string[] = [];
+  for (const candidate of candidates) {
+    await lockIncidentGroup(
+      transaction,
+      organizationId,
+      integrationId,
+      candidate.environment,
+      candidate.groupKey,
+    );
+    // Read again: a new failure may have arrived while waiting for the lock.
+    const incident = await transaction.incident.findUnique({
+      where: { id: candidate.id },
+      select: {
+        status: true,
+        lastSeenAt: true,
+        environment: true,
+        events: {
+          take: 1,
+          select: { event: { select: { operation: true, endpoint: true } } },
+        },
+      },
+    });
+    const failed = incident?.events[0]?.event;
+    if (
+      !incident ||
+      !failed ||
+      incident.status === IncidentStatus.RESOLVED ||
+      incident.lastSeenAt > quietSince
+    ) {
+      continue;
+    }
+    const success = await transaction.apiEvent.findFirst({
+      where: {
+        integrationId,
+        targetKey: targetKey(integrationId, incident.environment, failed.operation, failed.endpoint),
+        failureGroupKey: null,
+        statusCode: { gte: 200, lt: 400 },
+        timestamp: { gt: incident.lastSeenAt },
+      },
+      select: { id: true },
+    });
+    if (!success) {
+      continue;
+    }
+    await transaction.incident.update({
+      where: { id: candidate.id },
+      data: { status: IncidentStatus.RESOLVED, resolvedAt: new Date() },
+    });
+    // No changedById: the system resolved it.
+    await transaction.incidentStatusHistory.create({
+      data: {
+        organizationId,
+        incidentId: candidate.id,
+        fromStatus: incident.status,
+        toStatus: IncidentStatus.RESOLVED,
+      },
+    });
+    resolved.push(candidate.id);
+  }
+  return resolved;
+}
+
+/** Sets an integration's health from its unresolved incidents. */
+export async function refreshIntegrationStatus(
+  transaction: Prisma.TransactionClient,
+  integrationId: string,
+  successObserved: boolean,
+): Promise<void> {
+  const activeIncidents = await transaction.incident.findMany({
+    where: { integrationId, status: { not: IncidentStatus.RESOLVED } },
+    select: { severity: true },
+  });
+  const status = activeIncidents.some(
+    (incident) =>
+      incident.severity === IncidentSeverity.HIGH ||
+      incident.severity === IncidentSeverity.CRITICAL,
+  )
+    ? IntegrationStatus.FAILING
+    : activeIncidents.length > 0
+      ? IntegrationStatus.DEGRADED
+      : successObserved
+        ? IntegrationStatus.HEALTHY
+        : undefined;
+  if (status) {
+    await transaction.integration.update({
+      where: { id: integrationId },
+      data: { status, updatedAt: new Date() },
+    });
+  }
+}
