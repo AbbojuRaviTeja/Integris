@@ -48,7 +48,7 @@ Memory is the highest value seen; processor is the average, where 1 means one co
 
 ## What the numbers say
 
-**The worker is the limit.** The API accepts about twice as fast as one worker stores. Short bursts are fine because the queue absorbs them. Traffic that stays above roughly 250 events per second makes the queue grow until the API starts refusing.
+**The worker is the limit.** The API accepts about twice as fast as one worker stores. Short bursts are fine because the queue absorbs them. Traffic that stays higher makes the queue grow until the API starts refusing; the answer is [more workers](#more-workers).
 
 **Under too much load, it refuses rather than loses.** In the stress and spike runs, the API ran out of free database connections and asked senders to retry.
 
@@ -73,6 +73,37 @@ Both are fixed, and each has a test.
 
 The runs without failures were measured before this second fix. They never take that lock.
 
+## After the speed-up
+
+Later the same day the worker was changed to save each batch with far fewer database queries, and the API to stop writing to the same row on every request. Same load tests, before and after:
+
+| Load, half the events failing | Before | After   |
+| ----------------------------- | ------ | ------- |
+| Events accepted per second    | 267    | 735     |
+| Events stored per second      | 50     | 125     |
+| p95 request time              | 1.5 s  | 322 ms  |
+
+| Load, no failures             | Before | After   |
+| ----------------------------- | ------ | ------- |
+| Events accepted per second    | 501    | 919     |
+| Events stored per second      | 257    | 543     |
+| p95 request time              | 555 ms | 191 ms  |
+
+One run of the second test, made while the laptop was busy with other things, stored only 236 per second. Treat single numbers as rough.
+
+The tables above this section were measured before the change.
+
+## More workers
+
+Load with no failures:
+
+| Workers | Accepted/s | Stored/s | Most batches waiting | Time to catch up afterwards |
+| ------- | ---------- | -------- | -------------------- | --------------------------- |
+| 1       | 919        | 543      | 3,298                | 46 s                        |
+| 3       | 742        | 732      | 492                  | 1 s                         |
+
+Three workers stored events as fast as they arrived, so their limit was not reached. They also took processor time from the API and the load generator on the same laptop, which is why less was sent.
+
 ## Reading data
 
 Median of 20 requests, with generated rows spread over 24 hours in one workspace:
@@ -91,7 +122,8 @@ The pages are not doing identical work, so this is not a straight contest betwee
 
 ## Not measured
 
-- More than one API or worker.
+- More than one API under load.
+- More than one machine.
 - Kafka with traffic spread over many integrations.
 - Runs longer than five minutes.
 - Real network delay between the parts.

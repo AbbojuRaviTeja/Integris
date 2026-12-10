@@ -2,15 +2,15 @@
 
 The ideas behind how Integris handles more traffic and survives failures. Each one says what it means, what goes wrong without it, where it is used, an example, how it is tested and what it costs.
 
-Speed and limits that were actually measured are in [performance benchmarks](performance-benchmarks.md). Integris has only been run on one machine, so nothing here claims it has been proven at large scale.
+Speed and limits that were actually measured are in [performance benchmarks](performance-benchmarks.md). Integris has only been measured on one laptop, so nothing here claims it has been proven at large scale.
 
 ## At a glance
 
 | Idea                                              | In Integris                     |
 | ------------------------------------------------- | ------------------------------- |
-| [Scaling](#scaling)                               | Possible, measured on one only  |
+| [Scaling](#scaling)                               | Yes; 1 and 3 workers measured   |
 | [Stateless APIs](#stateless-apis)                 | Yes                             |
-| [Load balancing](#load-balancing)                 | **Not set up**                  |
+| [Load balancing](#load-balancing)                 | In the production setup         |
 | [Event-driven processing](#event-driven)          | Yes                             |
 | [Partitioning](#partitioning)                     | With Kafka                      |
 | [Hot partitions](#hot-partitions)                 | Possible, **not handled**       |
@@ -25,9 +25,9 @@ Speed and limits that were actually measured are in [performance benchmarks](per
 | [Transactional outbox](#transactional-outbox)     | Yes                             |
 | [Eventual consistency](#eventual-consistency)     | Analytics and cached dashboard  |
 | [Cache invalidation](#cache-invalidation)         | Yes                             |
-| [Connection pooling](#connection-pooling)         | Yes, with default settings      |
+| [Connection pooling](#connection-pooling)         | Yes, size can be set            |
 | [Graceful degradation](#graceful-degradation)     | Yes                             |
-| [Circuit breakers](#circuit-breakers)             | **Not built**                   |
+| [Circuit breakers](#circuit-breakers)             | For ClickHouse                  |
 
 ## Scaling
 
@@ -35,13 +35,17 @@ Speed and limits that were actually measured are in [performance benchmarks](per
 
 **Problem.** One process can only do so much.
 
-**Where.** The API and the worker are separate processes, so each can be copied on its own.
+**Where.** The API and the worker are separate processes, so each can be copied on its own:
 
-**Example.** Events pile up while the API is mostly idle: start a second worker, not a second API.
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --scale api=2 --scale worker=3
+```
 
-**Test.** The load tests run one API and one worker. Running several has not been measured.
+**Example.** Events pile up while the API is mostly idle: start more workers, not more APIs.
 
-**Trade-off.** All copies share one PostgreSQL. Adding workers eventually just moves the queue to the database.
+**Test.** `node load-tests/run.mjs load --workers=3`. On one laptop, one worker stored about 540 events a second and fell behind; three kept up with everything sent. [Numbers](performance-benchmarks.md#more-workers).
+
+**Trade-off.** All copies share one PostgreSQL. Adding workers eventually just moves the queue to the database, and each copy uses up to `DATABASE_POOL_SIZE` of its connections.
 
 ## Stateless APIs
 
@@ -61,15 +65,15 @@ Speed and limits that were actually measured are in [performance benchmarks](per
 
 **What it is.** A program in front of several copies that shares requests between them.
 
-**Problem.** With two APIs, something must decide who answers.
+**Problem.** With two APIs, something must decide who answers, and skip one that has died.
 
-**Where.** **Nowhere yet.** The production setup runs one API.
+**Where.** The production setup puts [nginx](../../infrastructure/docker/balancer.conf) in front of the API. It finds the copies through Docker, so they can be added while it runs.
 
-**Example.** To add it, put nginx, Caddy or a cloud load balancer in front, and use `/v1/health/ready` to skip a copy that is not ready.
+**Example.** One of two API copies crashes. Requests go to the other, and Docker restarts the crashed one.
 
-**Test.** None.
+**Test.** On every push, GitHub starts two copies, kills one and checks that requests are still answered.
 
-**Trade-off.** One more thing to run, and on a single server it gains little.
+**Trade-off.** One more thing to run, and on a single server the balancer is itself a single point of failure.
 
 ## Event-driven
 
@@ -273,13 +277,13 @@ Speed and limits that were actually measured are in [performance benchmarks](per
 
 **Problem.** Opening a connection for every request is slow, and PostgreSQL allows only so many.
 
-**Where.** The API and worker each keep a pool (the library's default, 10 at most).
+**Where.** Each API and worker keeps up to `DATABASE_POOL_SIZE` connections (default 10).
 
 **Example.** Under heavy load all connections are busy. A request waits 2 seconds, then gets `503`.
 
 **Test.** The load tests found that this case used to answer `500`; [database-busy.test.js](../../backend/test/unit/database-busy.test.js) keeps it fixed.
 
-**Trade-off.** A bigger pool allows more at once but costs PostgreSQL memory. The size has not been tuned.
+**Trade-off.** All pools together must stay under PostgreSQL's limit (100 by default), so ten copies need smaller pools or a pooler such as PgBouncer in between.
 
 ## Graceful degradation
 
@@ -302,14 +306,14 @@ Speed and limits that were actually measured are in [performance benchmarks](per
 
 ## Circuit breakers
 
-**What it is.** After a service fails repeatedly, stop calling it for a while, like an electrical fuse.
+**What it is.** After a service fails repeatedly, stop calling it for a while, like an electrical fuse. Then try once to see if it is back.
 
 **Problem.** Waiting for timeouts from something that is down wastes time and connections.
 
-**Where.** **Not built.** Calls to Redis, Kafka and ClickHouse have time limits, and the worker retries with backoff, but nothing stops trying.
+**Where.** [Analytics queries](../../backend/src/common/circuit-breaker.ts) to ClickHouse. After 5 failures in a row, it is left alone for 30 seconds.
 
-**Example.** While ClickHouse is down, each Analytics page load tries it again before saying it is unavailable.
+**Example.** While ClickHouse is down, the Analytics page says so at once instead of after 10 seconds.
 
-**Test.** None.
+**Test.** [circuit-breaker.test.js](../../backend/test/unit/circuit-breaker.test.js).
 
-**Trade-off.** It would be worth adding if a slow dependency ever held up requests. It also adds a state that must be tuned and watched.
+**Trade-off.** After ClickHouse returns, pages can say "unavailable" for up to 30 more seconds. Redis and Kafka do not have one: they have time limits and retries, and there is nothing useful to do without them.

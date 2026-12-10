@@ -37,7 +37,7 @@ While `INGEST_MAX_QUEUE_DEPTH` jobs (default 10,000) are waiting, the API answer
 
 ## How long duplicates are recognised
 
-As long as the event itself is stored. Events and failed batches are not deleted automatically yet.
+As long as the event itself is stored. Events are kept forever unless `EVENT_RETENTION_DAYS` is set, and then old ones are deleted hourly, except those that belong to an incident. Failed batches are not deleted automatically.
 
 ## What has been tested
 

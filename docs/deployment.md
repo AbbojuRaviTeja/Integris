@@ -56,6 +56,26 @@ api.example.com {
 
 Allow only ports 80 and 443 through the server's firewall, using your hosting provider's firewall settings. Applications using the SDK send events to `https://api.example.com`.
 
+## Handling more traffic
+
+Run more copies. A load balancer in front of the API shares requests between them.
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --scale api=2 --scale worker=3
+```
+
+Add workers when events wait too long; add APIs when sending events gets slow. Each copy opens up to `DATABASE_POOL_SIZE` database connections (default 10), and PostgreSQL allows 100.
+
+## Keeping the database small
+
+Events are kept forever unless you say otherwise. To delete those older than 90 days, add this to `.env.production` and start again:
+
+```text
+EVENT_RETENTION_DAYS=90
+```
+
+Events that belong to an incident are kept. Deleted events cannot be brought back, except from a backup.
+
 ## Updating
 
 ```bash

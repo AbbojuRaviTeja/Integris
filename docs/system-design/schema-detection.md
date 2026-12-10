@@ -60,7 +60,7 @@ An example was chosen over writing JSON Schema by hand because everyone already 
 
 ## Privacy
 
-Values never leave your application. The API accepts only the keys `type`, `properties`, `required` and `items` in a shape, so a value cannot be attached by mistake. Field names that look like data (emails, IDs, tokens) are replaced with `*` by the SDK.
+Observed values never leave your application. (An example you paste as an expected response is sent to Integris, which keeps only its names and types, so do not paste real customer data.) The API accepts only the keys `type`, `properties`, `required` and `items` in a shape, so a value cannot be attached by mistake. Field names that look like data (emails, IDs, tokens) are replaced with `*` by the SDK.
 
 ## API
 
