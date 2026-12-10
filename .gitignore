@@ -10,6 +10,7 @@ playwright-report/
 backend/src/generated/prisma/
 .env
 .env.local
+.env.production
 *.log
 *.tsbuildinfo
 .DS_Store

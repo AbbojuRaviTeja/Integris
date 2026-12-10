@@ -1,0 +1,95 @@
+# The whole application on one server. See docs/deployment.md.
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+name: integris-prod
+
+x-backend: &backend
+  image: integris-backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgresql://integris_app:${POSTGRES_APP_PASSWORD:?}@postgres:5432/integris
+    REDIS_URL: redis://redis:6379
+    JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?}
+    TWO_FACTOR_KEY: ${TWO_FACTOR_KEY:-}
+    APP_URL: ${APP_URL:-http://localhost:3000}
+    SMTP_URL: ${SMTP_URL:-}
+    MAIL_FROM: ${MAIL_FROM:-}
+    INGEST_RATE_LIMIT_PER_MINUTE: ${INGEST_RATE_LIMIT_PER_MINUTE:-6000}
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: integris
+      POSTGRES_USER: integris_migrator
+      POSTGRES_PASSWORD: ${POSTGRES_MIGRATION_PASSWORD:?}
+      POSTGRES_APP_USER: integris_app
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./infrastructure/docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP, which only answers once first-time setup has finished.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "integris_migrator", "-d", "integris"]
+      interval: 3s
+      retries: 40
+
+  redis:
+    image: redis:8
+    restart: unless-stopped
+    # Keeps queued events across restarts.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    # Needs to write the Prisma engine it downloads.
+    user: root
+    command: ["node_modules/.bin/prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_MIGRATION_URL: postgresql://integris_migrator:${POSTGRES_MIGRATION_PASSWORD:?}@postgres:5432/integris
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    ports:
+      - "${API_PORT:-3001}:3001"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *backend
+    command: ["node", "dist/worker.js"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  redis_data:

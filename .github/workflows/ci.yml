@@ -95,3 +95,29 @@ jobs:
           name: playwright-results
           path: frontend/test-results
           if-no-files-found: ignore
+
+  docker:
+    name: Production containers start
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and start everything
+        run: |
+          printf '%s\n' \
+            "POSTGRES_MIGRATION_PASSWORD=$(openssl rand -hex 24)" \
+            "POSTGRES_APP_PASSWORD=$(openssl rand -hex 24)" \
+            "JWT_ACCESS_SECRET=$(openssl rand -hex 32)" > .env.production
+          docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+
+      - name: Create an account through the web app
+        run: |
+          timeout 120 bash -c 'until curl -sf -o /dev/null http://localhost:3000/api/health; do sleep 3; done'
+          curl --fail-with-body -s http://localhost:3000/api/auth/register \
+            -H "content-type: application/json" \
+            -d '{"name":"Smoke Test","email":"smoke@example.com","password":"smoke-test-password-1"}'
+
+      - name: Show container logs
+        if: failure()
+        run: docker compose --env-file .env.production -f docker-compose.prod.yml logs --tail 100
