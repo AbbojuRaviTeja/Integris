@@ -12,6 +12,8 @@ export type IngestJob = {
   apiKey: ApiKeyPrincipal;
   events: IngestEventDto[];
   replay?: boolean;
+  /** Links the worker's trace to the request that sent the batch. */
+  trace?: Record<string, string>;
 };
 
 /**

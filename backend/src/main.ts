@@ -1,9 +1,12 @@
+// First, so that tracing can watch everything loaded after it.
+import "./tracing/start";
 import { ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { NestFactory } from "@nestjs/core";
+import { HttpAdapterHost, NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module";
+import { DatabaseBusyFilter } from "./database/database-busy.filter";
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -20,6 +23,7 @@ async function bootstrap() {
   // A batch of 100 events with response shapes is larger than the default 100 kB.
   app.useBodyParser("json", { limit: "1mb" });
   app.setGlobalPrefix("v1");
+  app.useGlobalFilters(new DatabaseBusyFilter(app.get(HttpAdapterHost).httpAdapter));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

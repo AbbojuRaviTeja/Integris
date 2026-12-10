@@ -17,6 +17,7 @@ import { PrismaService } from "../database/prisma.service";
 import { batchesByIntegration, batchMessage } from "../kafka/batch-message";
 import { KafkaService } from "../kafka/kafka.service";
 import { topics, usingKafka } from "../kafka/topics";
+import { currentTrace } from "../tracing/batch-trace";
 import {
   defaultRedisUrl,
   eventQueueName,
@@ -90,13 +91,22 @@ export class EventIngestionService implements OnModuleDestroy {
       // Kafka keeps its backlog on disk, so only the Redis queue needs a depth limit.
       if (!usingKafka()) await this.refuseWhenOverloaded();
       await this.enforceRateLimit(apiKey.id, events.length);
+      const trace = currentTrace();
+      const carried = trace ? { trace } : {};
       if (usingKafka()) {
         await this.kafka.publish(
           topics.events,
-          batchesByIntegration(apiKey, stamped).map(batchMessage),
+          batchesByIntegration(apiKey, stamped).map((batch) =>
+            batchMessage({ ...batch, ...carried }),
+          ),
         );
       } else {
-        await this.queue.add(ingestJobName, { batchId: randomUUID(), apiKey, events: stamped });
+        await this.queue.add(ingestJobName, {
+          batchId: randomUUID(),
+          apiKey,
+          events: stamped,
+          ...carried,
+        });
       }
     });
     return { queued: events.length };

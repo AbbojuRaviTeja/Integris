@@ -27,6 +27,8 @@ x-backend: &backend
     # For the Analytics page, add --profile analytics and set, with your password:
     #   CLICKHOUSE_URL=http://integris:PASSWORD@clickhouse:8123/integris
     CLICKHOUSE_URL: ${CLICKHOUSE_URL:-}
+    # Optional: where to send traces, if you run an OpenTelemetry collector.
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
 
 services:
   postgres:

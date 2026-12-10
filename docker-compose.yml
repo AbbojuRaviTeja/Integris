@@ -63,6 +63,16 @@ services:
       interval: 3s
       retries: 40
 
+  # Collects and shows traces, only needed to look at them:
+  #   docker compose --profile tracing up -d     then open http://localhost:16686
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ["tracing"]
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4318:4318"
+    mem_limit: 512m
+
 volumes:
   postgres_data:
   redis_data:

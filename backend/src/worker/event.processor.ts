@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { Queue, UnrecoverableError, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { CacheService } from "../cache/cache.service";
+import { traced } from "../tracing/batch-trace";
 import {
   anomalyJobName,
   defaultRedisUrl,
@@ -97,7 +98,12 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
    * Stores one batch and does everything that follows from it. Used for batches from both
    * the Redis queue and Kafka. Safe to run again.
    */
-  async processBatch({ apiKey, events, batchId, replay }: IngestJob) {
+  processBatch(job: IngestJob) {
+    const attributes = { "integris.batch_id": job.batchId, "integris.events": job.events.length };
+    return traced(job.trace, attributes, () => this.store(job));
+  }
+
+  private async store({ apiKey, events, batchId, replay }: IngestJob) {
     const { recoveryChecks, anomalyChecks, ...result } = await this.events.ingest(apiKey, events);
     for (const check of anomalyChecks) {
       await this.scheduleAnomalyCheck({ organizationId: apiKey.organizationId, ...check });
