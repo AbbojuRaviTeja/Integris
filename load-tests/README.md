@@ -27,6 +27,7 @@ Each sender sends 10 events, waits a tenth of a second, and repeats.
 Options:
 
 - `--kafka` uses the Kafka pipeline (first run `docker compose --profile kafka up -d`).
+- `--workers=3` runs that many workers.
 - `--failures=50` makes that percentage of events fail, so incident detection has work to do.
 
 Set `LOAD_LOG_DIR` to a folder to keep what the API and worker printed.

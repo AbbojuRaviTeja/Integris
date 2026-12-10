@@ -1,6 +1,6 @@
-// Runs one load test against a freshly started API and worker and prints what happened.
+// Runs one load test against a freshly started API and workers and prints what happened.
 //
-//   node load-tests/run.mjs <baseline|load|stress|spike|soak> [--kafka] [--failures=50]
+//   node load-tests/run.mjs <baseline|load|stress|spike|soak> [--kafka] [--failures=50] [--workers=3]
 //
 // Needs: PostgreSQL and Redis running (and Redpanda for --kafka), the backend built, and
 // no other API on port 3001.
@@ -17,7 +17,10 @@ const backend = join(here, "..", "backend");
 const api = "http://localhost:3001/v1";
 const [profile, ...flags] = process.argv.slice(2);
 const kafka = flags.includes("--kafka");
-const failures = Number(flags.find((flag) => flag.startsWith("--failures="))?.split("=")[1] ?? 0);
+const option = (name, otherwise) =>
+  Number(flags.find((flag) => flag.startsWith(`--${name}=`))?.split("=")[1] ?? otherwise);
+const failures = option("failures", 0);
+const workers = option("workers", 1);
 if (!["baseline", "load", "stress", "spike", "soak"].includes(profile)) {
   console.error("Usage: node load-tests/run.mjs <baseline|load|stress|spike|soak> [--kafka]");
   process.exit(1);
@@ -113,7 +116,8 @@ function usage(pids) {
   });
 }
 
-const processes = [start("main"), start("worker")];
+// The API first, then the workers.
+const processes = [start("main"), ...Array.from({ length: workers }, () => start("worker"))];
 const pids = processes.map((child) => child.pid);
 try {
   for (let attempt = 0; ; attempt += 1) {
@@ -157,9 +161,12 @@ try {
   let sampling = true;
   const sampler = (async () => {
     while (sampling) {
-      const [apiUse, workerUse] = usage(pids);
+      const [apiUse, ...workerUse] = usage(pids);
       peak.apiMemoryMb = Math.max(peak.apiMemoryMb, apiUse.memoryMb);
-      peak.workerMemoryMb = Math.max(peak.workerMemoryMb, workerUse.memoryMb);
+      peak.workerMemoryMb = Math.max(
+        peak.workerMemoryMb,
+        workerUse.reduce((total, use) => total + use.memoryMb, 0),
+      );
       // A missed sample is not worth ending the run for.
       peak.backlog = Math.max(peak.backlog, await backlog().catch(() => 0));
       peak.connections = Math.max(
@@ -226,6 +233,7 @@ try {
         profile,
         pipeline: kafka ? "kafka" : "redis",
         failurePercent: failures,
+        workers,
         machine: `${cpus()[0].model.trim()}, ${cpus().length} threads, ${round(totalmem() / 2 ** 30)} GB`,
         sendingSeconds: round(sendingSeconds),
         requests: result.requests,
@@ -241,7 +249,11 @@ try {
         peakBacklogBatches: peak.backlog,
         peakDatabaseConnections: peak.connections,
         apiCpuCores: round(cores(0), 2),
-        workerCpuCores: round(cores(1), 2),
+        // All workers together.
+        workerCpuCores: round(
+          pids.slice(1).reduce((total, _, index) => total + cores(index + 1), 0),
+          2,
+        ),
         apiPeakMemoryMb: round(peak.apiMemoryMb),
         workerPeakMemoryMb: round(peak.workerMemoryMb),
       },
