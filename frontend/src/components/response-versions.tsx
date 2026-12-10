@@ -16,6 +16,7 @@ function summaryOf(version: ResponseVersion) {
   if (version.changes.length) {
     return version.changes.map((change) => change.description.replaceAll("`", "")).join(" · ");
   }
+  if (version.pinned) return "The expected response you gave";
   return version.status === "LEARNING"
     ? "Still learning what a normal response looks like"
     : "First observed shape";

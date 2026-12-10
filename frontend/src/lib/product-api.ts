@@ -318,6 +318,22 @@ export async function saveDetectionSettings(integrationId: string, settings: Det
   });
 }
 
+export async function saveExpectedResponse(
+  integrationId: string,
+  expected: { operation: string; endpoint?: string; example: unknown },
+) {
+  await requestProduct(`integrations/${integrationId}/expected-response`, {
+    method: "PUT",
+    body: JSON.stringify(expected),
+  });
+}
+
+export async function removeExpectedResponse(integrationId: string, versionId: string) {
+  await requestProduct(`integrations/${integrationId}/expected-response/${versionId}`, {
+    method: "DELETE",
+  });
+}
+
 export async function fetchResponseVersions() {
   return parseResponse(responseVersionSchema.array(), await requestProduct("response-schemas"));
 }

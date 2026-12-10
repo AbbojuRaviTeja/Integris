@@ -68,6 +68,42 @@ describe("response schema changes", () => {
     return result.body.filter((incident) => incident.title.startsWith(`${operation} `));
   }
 
+  const expect = (operation, example, token = workspace.token) =>
+    call("PUT", `/integrations/${workspace.integrationId}/expected-response`, {
+      token,
+      body: { operation, example },
+    });
+
+  it("compares responses with an expected one, and keeps it", async () => {
+    const saved = await expect("expected", { id: 987654, name: "Ada", email: "a@example.com" });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.doesNotMatch(JSON.stringify(saved.body), /987654|Ada|example\.com/, "no values kept");
+
+    await respond("expected", ...times(3, original));
+    assert.equal((await incidents("expected")).length, 0);
+
+    const changed = object({ id: text, name: text, email: text });
+    await respond("expected", ...times(3, changed));
+    await respond("expected", ...times(5, changed));
+    const [incident, ...others] = await incidents("expected");
+    assert.ok(incident);
+    assert.equal(others.length, 0);
+    const [only, ...more] = await versions("expected");
+    assert.equal(more.length, 0, "what was observed did not replace it");
+    assert.equal(only.pinned, true);
+    assert.equal(only.status, "CURRENT");
+  });
+
+  it("explains why an example cannot be used", async () => {
+    const result = await expect("expected-null", { id: null });
+    assert.equal(result.status, 400);
+    assert.match(result.body.message, /`id`/);
+  });
+
+  it("does not let another workspace set an expected response", async () => {
+    assert.equal((await expect("expected", { id: 1 }, other.token)).status, 404);
+  });
+
   it("opens one incident when a type change repeats", async () => {
     const changed = object({ id: text, name: text, email: text });
     await respond("type", ...times(5, original));

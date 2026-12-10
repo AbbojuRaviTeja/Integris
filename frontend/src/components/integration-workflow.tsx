@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { DetectionCard } from "@/components/detection-card";
+import { ExpectedResponseCard } from "@/components/expected-response-card";
 import { getIntegrationPresentation } from "@/components/workspace-preferences";
 import {
   ConfirmDialog,
@@ -435,6 +436,7 @@ export function IntegrationDetailsPage({ integrationId }: { integrationId: strin
             )}
           </section>
           <DetectionCard integrationId={integrationId} />
+          <ExpectedResponseCard integrationId={integrationId} />
           <section className="detail-card detail-card-wide">
             <div className="section-heading">
               <div><h2>Related incidents</h2><p>Incidents detected from submitted telemetry.</p></div>

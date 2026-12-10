@@ -204,6 +204,10 @@ export type DetectionSettings = z.infer<typeof detectionSettingsSchema>;
 
 export const responseVersionSchema = z.object({
   id: z.string().uuid(),
+  integrationId: z.string().uuid(),
+  endpoint: z.string().nullable(),
+  /** Given by a person as the expected response, rather than learned. */
+  pinned: z.boolean(),
   operation: z.string(),
   version: z.number(),
   status: z.enum(["LEARNING", "CURRENT", "SUPERSEDED"]),

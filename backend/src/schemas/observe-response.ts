@@ -103,16 +103,18 @@ export async function observeResponse(
   const id = repeated?.id ?? randomUUID();
   const confirmed = seen >= observed.confirmationSamples;
   const classification = overallClassification(changes);
-  if (confirmed) {
+  if (confirmed && !current.pinned) {
     await transaction.responseSchema.update({
       where: { id: current.id },
       data: { status: "SUPERSEDED" },
     });
   }
+  // A shape a person asked for is never replaced by what is observed.
+  const replaces = confirmed && !current.pinned;
   const data = {
-    status: confirmed ? ("CURRENT" as const) : ("CANDIDATE" as const),
+    status: replaces ? ("CURRENT" as const) : ("CANDIDATE" as const),
     version: current.version + 1,
-    shape: toJson(confirmed ? nextShape(currentShape, seenShape) : seenShape),
+    shape: toJson(replaces ? nextShape(currentShape, seenShape) : seenShape),
     observations: seen,
     changes: toJson(changes),
     classification,
@@ -126,6 +128,9 @@ export async function observeResponse(
   });
 
   if (!confirmed || classification === "NON_BREAKING") return null;
+  // The difference from an expected shape lasts until the provider fixes it. Report it
+  // when it is confirmed, not again for every response after that.
+  if (current.pinned && seen > observed.confirmationSamples) return null;
   return reportIncident(transaction, observed, changes, classification);
 }
 

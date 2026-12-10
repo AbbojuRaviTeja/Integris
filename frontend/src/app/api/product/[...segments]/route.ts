@@ -37,7 +37,10 @@ const routes: Record<string, RegExp[]> = {
     new RegExp(`^api-keys/${uuid}/rotate$`),
     new RegExp(`^failed-events/${uuid}/replay$`),
   ],
-  PUT: [new RegExp(`^integrations/${uuid}/detection$`)],
+  PUT: [
+    new RegExp(`^integrations/${uuid}/detection$`),
+    new RegExp(`^integrations/${uuid}/expected-response$`),
+  ],
   PATCH: [
     /^organization$/,
     /^profile$/,
@@ -48,6 +51,7 @@ const routes: Record<string, RegExp[]> = {
   ],
   DELETE: [
     new RegExp(`^integrations/${uuid}$`),
+    new RegExp(`^integrations/${uuid}/expected-response/${uuid}$`),
     new RegExp(`^integrations/${uuid}/endpoints/${uuid}$`),
     new RegExp(`^organization/members/${uuid}$`),
     new RegExp(`^organization/invitations/${uuid}$`),

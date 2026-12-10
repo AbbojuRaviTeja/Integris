@@ -255,6 +255,7 @@ model ResponseSchema {
   status         ResponseSchemaStatus
   shape          Json
   observations   Int                  @default(1)
+  pinned         Boolean              @default(false)
   changes        Json?
   classification String?
   fingerprint    String?

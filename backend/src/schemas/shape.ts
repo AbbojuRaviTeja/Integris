@@ -73,6 +73,48 @@ export function isResponseShape(value: unknown): value is ResponseShape {
   return parseShape(value) !== null && JSON.stringify(value).length <= maxShapeBytes;
 }
 
+/**
+ * The shape of an example response a person wrote. Throws, saying why, when the example
+ * cannot be used.
+ */
+export function shapeFromExample(value: unknown): Shape {
+  const shape = describe(value, "response", 0);
+  if (JSON.stringify(shape).length > maxShapeBytes) {
+    throw new Error("The example has too many fields.");
+  }
+  return shape;
+}
+
+function describe(value: unknown, path: string, depth: number): Shape {
+  if (depth > maxDepth) throw new Error("The example is nested too deeply.");
+  // null says nothing about what the field holds when it has a value.
+  if (value === null) {
+    throw new Error(`Give \`${path}\` an example value instead of null.`);
+  }
+  if (Array.isArray(value)) {
+    const items = value.map((item) => describe(item, `${path}[]`, depth + 1));
+    return items.length
+      ? { type: ["array"], items: items.reduce(mergeShapes) }
+      : { type: ["array"] };
+  }
+  if (isRecord(value)) {
+    const entries = Object.entries(value).map(([name, child]): [string, Shape] => {
+      if (name.length > 128) throw new Error("A field name is longer than 128 characters.");
+      return [name, describe(child, path === "response" ? name : `${path}.${name}`, depth + 1)];
+    });
+    return {
+      type: ["object"],
+      properties: Object.fromEntries(entries),
+      required: sortedUnique(entries.map(([name]) => name)),
+    };
+  }
+  const type = typeof value;
+  if (type !== "string" && type !== "number" && type !== "boolean") {
+    throw new Error("The example must be JSON.");
+  }
+  return { type: [type] };
+}
+
 /** A shape that accepts everything either of two shapes accepts. */
 export function mergeShapes(a: Shape, b: Shape): Shape {
   const merged: Shape = { type: sortedUnique([...a.type, ...b.type]) };
