@@ -1,4 +1,5 @@
 import { Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
+import { CircuitBreaker, CircuitOpenError } from "../common/circuit-breaker";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../database/prisma.service";
 import type { Environment } from "../generated/prisma/client";
@@ -52,6 +53,8 @@ function measured(row: Totals) {
 @Injectable()
 export class AnalyticsService {
   private readonly logger = new Logger(AnalyticsService.name);
+  /** While ClickHouse is down, pages say so at once instead of waiting for it. */
+  private readonly breaker = new CircuitBreaker();
 
   constructor(
     private readonly clickhouse: ClickHouseService,
@@ -232,9 +235,11 @@ export class AnalyticsService {
       );
     }
     try {
-      return await this.clickhouse.query<Row>(sql, filter);
+      return await this.breaker.run(() => this.clickhouse.query<Row>(sql, filter));
     } catch (error) {
-      this.logger.error(`ClickHouse query failed: ${String(error)}`);
+      if (!(error instanceof CircuitOpenError)) {
+        this.logger.error(`ClickHouse query failed: ${String(error)}`);
+      }
       throw new ServiceUnavailableException("Analytics is temporarily unavailable.");
     }
   }
