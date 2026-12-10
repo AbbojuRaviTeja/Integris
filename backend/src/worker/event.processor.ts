@@ -1,18 +1,22 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { Queue, UnrecoverableError, Worker } from "bullmq";
+import { Queue, UnrecoverableError, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import {
   defaultRedisUrl,
   eventQueueName,
+  ingestJobName,
   recoveryJobName,
   type IngestJob,
   type RecoveryJob,
 } from "../events/event-queue";
 import { EventsService } from "../events/events.service";
 import { recoveryQuietMs } from "../events/failure-rules";
+import { DeadLetterService } from "./dead-letter.service";
+import { failureReason } from "./failure-reason";
 
 const minuteMs = 60_000;
+const defaultConcurrency = 5;
 
 /** Takes queued batches and stores them, detecting incidents. Safe to retry. */
 @Injectable()
@@ -21,13 +25,20 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
   private redis: Redis | undefined;
   private worker: Worker<IngestJob | RecoveryJob> | undefined;
   private queue: Queue<RecoveryJob> | undefined;
+  private timer: NodeJS.Timeout | undefined;
+  private processed = 0;
 
   constructor(
     private readonly events: EventsService,
     private readonly config: ConfigService,
+    private readonly deadLetters: DeadLetterService,
   ) {}
 
   onModuleInit() {
+    const concurrency = Number(this.config.get("WORKER_CONCURRENCY", defaultConcurrency));
+    if (!Number.isInteger(concurrency) || concurrency < 1) {
+      throw new Error("WORKER_CONCURRENCY must be a positive integer.");
+    }
     this.redis = new Redis(this.config.get<string>("REDIS_URL", defaultRedisUrl), {
       maxRetriesPerRequest: null,
     });
@@ -42,10 +53,13 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
             const { organizationId, integrationId } = job.data as RecoveryJob;
             return await this.events.checkRecovery(organizationId, integrationId);
           }
-          const { apiKey, events } = job.data as IngestJob;
+          const { apiKey, events, batchId, replay } = job.data as IngestJob;
           const { recoveryChecks, ...result } = await this.events.ingest(apiKey, events);
           for (const check of recoveryChecks) {
             await this.scheduleRecoveryCheck(apiKey.organizationId, check);
+          }
+          if (replay) {
+            await this.deadLetters.markReplayed(apiKey.organizationId, batchId);
           }
           return result;
         } catch (error) {
@@ -53,25 +67,50 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
           if (error instanceof HttpException && error.getStatus() < 500) {
             throw new UnrecoverableError(error.message);
           }
-          throw error;
+          this.logger.warn(`Job ${job.id} attempt failed: ${String(error)}`);
+          // The reason is shown to the workspace, so it must not carry internal details.
+          throw new Error(failureReason(error));
         }
       },
-      { connection: this.redis, concurrency: 5 },
+      { connection: this.redis, concurrency },
     );
-    this.worker.on("completed", (job, result) =>
-      this.logger.log(`Job ${job.id} processed: ${JSON.stringify(result)}`),
-    );
-    this.worker.on("failed", (job, error) =>
-      this.logger.error(`Job ${job?.id} failed: ${error.message}`),
-    );
+    this.worker.on("completed", (job, result) => {
+      this.processed += 1;
+      this.logger.log(`Job ${job.id} processed: ${JSON.stringify(result)}`);
+    });
+    this.worker.on("failed", (job, error) => {
+      this.logger.error(`Job ${job?.id} failed: ${error.message}`);
+      if (job?.name === ingestJobName) {
+        void this.deadLetters.keepIfFinished(job as Job<IngestJob>);
+      }
+    });
     this.worker.on("error", (error) => this.logger.warn(`Worker: ${error.message}`));
+    this.timer = setInterval(() => void this.everyMinute(), minuteMs);
+    void this.everyMinute();
     this.logger.log("Waiting for events.");
   }
 
   async onModuleDestroy() {
+    clearInterval(this.timer);
     await this.worker?.close();
     await this.queue?.close();
     this.redis?.disconnect();
+  }
+
+  /** Reports how far behind the worker is, and picks up any failed jobs left in Redis. */
+  private async everyMinute(): Promise<void> {
+    const queue = this.queue;
+    if (!queue) return;
+    try {
+      const counts = await queue.getJobCounts("waiting", "active", "delayed", "failed");
+      this.logger.log(
+        `Queue: ${JSON.stringify(counts)}, processed since last report: ${this.processed}`,
+      );
+      this.processed = 0;
+      await this.deadLetters.sweep(queue as unknown as Queue<IngestJob>);
+    } catch (error) {
+      this.logger.warn(`Queue report failed: ${String(error)}`);
+    }
   }
 
   /** At most one check per integration for each minute in which failures arrived. */

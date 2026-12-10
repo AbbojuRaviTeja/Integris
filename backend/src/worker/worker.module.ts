@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { PrismaModule } from "../database/prisma.module";
 import { EventsService } from "../events/events.service";
+import { DeadLetterService } from "./dead-letter.service";
 import { EventProcessor } from "./event.processor";
 
 @Module({
@@ -9,6 +10,6 @@ import { EventProcessor } from "./event.processor";
     ConfigModule.forRoot({ isGlobal: true, envFilePath: ["../.env", ".env"] }),
     PrismaModule,
   ],
-  providers: [EventsService, EventProcessor],
+  providers: [EventsService, DeadLetterService, EventProcessor],
 })
 export class WorkerModule {}

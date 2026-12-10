@@ -8,15 +8,24 @@ import {
   OnModuleDestroy,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { ConfigService } from "@nestjs/config";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { PrismaService } from "../database/prisma.service";
-import { defaultRedisUrl, eventQueueName, type IngestJob } from "./event-queue";
+import {
+  defaultRedisUrl,
+  eventQueueName,
+  ingestJobName,
+  ingestJobOptions,
+  type IngestJob,
+} from "./event-queue";
 import type { IngestEventDto } from "./events.dto";
 import type { ApiKeyPrincipal } from "./events.types";
 
 const defaultEventsPerMinute = 6000;
+/** Batches allowed to wait for the worker before new ones are turned away. */
+const defaultMaxQueueDepth = 10_000;
 
 /** Checks incoming events and hands them to the worker through the Redis queue. */
 @Injectable()
@@ -25,6 +34,7 @@ export class EventIngestionService implements OnModuleDestroy {
   private readonly redis: Redis;
   private readonly queue: Queue<IngestJob>;
   private readonly eventsPerMinute: number;
+  private readonly maxQueueDepth: number;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -36,6 +46,10 @@ export class EventIngestionService implements OnModuleDestroy {
     if (!Number.isInteger(this.eventsPerMinute) || this.eventsPerMinute < 1) {
       throw new Error("INGEST_RATE_LIMIT_PER_MINUTE must be a positive integer.");
     }
+    this.maxQueueDepth = Number(config.get("INGEST_MAX_QUEUE_DEPTH", defaultMaxQueueDepth));
+    if (!Number.isInteger(this.maxQueueDepth) || this.maxQueueDepth < 1) {
+      throw new Error("INGEST_MAX_QUEUE_DEPTH must be a positive integer.");
+    }
     // Fail requests quickly when Redis is down; clients retry them.
     this.redis = new Redis(config.get<string>("REDIS_URL", defaultRedisUrl), {
       maxRetriesPerRequest: 1,
@@ -44,12 +58,7 @@ export class EventIngestionService implements OnModuleDestroy {
     this.redis.on("error", (error) => this.logger.warn(`Redis: ${error.message}`));
     this.queue = new Queue<IngestJob>(eventQueueName, {
       connection: this.redis,
-      defaultJobOptions: {
-        attempts: 5,
-        backoff: { type: "exponential", delay: 1000 },
-        removeOnComplete: 1000,
-        removeOnFail: 5000,
-      },
+      defaultJobOptions: ingestJobOptions,
     });
     this.queue.on("error", (error) => this.logger.warn(`Queue: ${error.message}`));
   }
@@ -62,19 +71,47 @@ export class EventIngestionService implements OnModuleDestroy {
   async accept(apiKey: ApiKeyPrincipal, events: IngestEventDto[]) {
     await this.validate(apiKey, events);
     const receivedAt = new Date().toISOString();
-    try {
+    await this.whileQueueIsAvailable(async () => {
+      await this.refuseWhenOverloaded();
       await this.enforceRateLimit(apiKey.id, events.length);
-      await this.queue.add("ingest", {
+      await this.queue.add(ingestJobName, {
+        batchId: randomUUID(),
         apiKey,
         // Stamp now, so time spent waiting in the queue does not shift the event.
         events: events.map((event) => ({ ...event, timestamp: event.timestamp ?? receivedAt })),
       });
+    });
+    return { queued: events.length };
+  }
+
+  /** Queues a failed batch again. It skips the rate limit, which it already passed once. */
+  async replay(job: IngestJob): Promise<void> {
+    await this.whileQueueIsAvailable(async () => {
+      await this.queue.add(ingestJobName, { ...job, replay: true });
+    });
+  }
+
+  private async whileQueueIsAvailable(action: () => Promise<void>): Promise<void> {
+    try {
+      await action();
     } catch (error) {
       if (error instanceof HttpException) throw error;
       this.logger.error(`Could not queue events: ${String(error)}`);
       throw new ServiceUnavailableException("Event ingestion is temporarily unavailable.");
     }
-    return { queued: events.length };
+  }
+
+  /**
+   * Backpressure: when the worker falls far behind, ask senders to retry later instead of
+   * filling Redis until it runs out of memory.
+   */
+  private async refuseWhenOverloaded(): Promise<void> {
+    const counts = await this.queue.getJobCounts("waiting", "prioritized", "delayed");
+    const depth = Object.values(counts).reduce((total, count) => total + count, 0);
+    if (depth >= this.maxQueueDepth) {
+      this.logger.warn(`Refusing events: ${depth} batches are waiting.`);
+      throw new ServiceUnavailableException("Event ingestion is busy. Retry shortly.");
+    }
   }
 
   /** Rejects bad requests up front, because the caller cannot see worker failures. */

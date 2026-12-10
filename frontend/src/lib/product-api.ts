@@ -5,6 +5,7 @@ import {
   apiKeySchema,
   createdApiKeySchema,
   createdInvitationSchema,
+  failedBatchSchema,
   incidentDetailSchema,
   incidentSchema,
   integrationSchema,
@@ -289,6 +290,14 @@ export async function rotateApiKey(id: string) {
 
 export async function revokeApiKey(id: string) {
   await requestProduct(`api-keys/${id}`, { method: "DELETE" });
+}
+
+export async function fetchFailedBatches() {
+  return parseResponse(failedBatchSchema.array(), await requestProduct("failed-events"));
+}
+
+export async function replayFailedBatch(id: string) {
+  await requestProduct(`failed-events/${id}/replay`, { method: "POST" });
 }
 
 export async function fetchSchemaHistory(): Promise<SchemaHistoryEntry[]> {

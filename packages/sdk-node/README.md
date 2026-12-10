@@ -58,7 +58,7 @@ Version 0.2.0 sends fields that older Integris servers reject, so upgrade the se
 ## Delivery
 
 - Events are sent in batches of 50, or every 5 seconds.
-- Network errors, `408`, `429` and `5xx` responses are retried 3 times with exponential backoff. Events that still fail stay buffered for the next attempt.
+- Network errors, `408`, `429` and `5xx` responses are retried 3 times with exponential backoff and random jitter. Events that still fail stay buffered for the next attempt.
 - Other `4xx` responses are not retried, and the batch is dropped.
 - The buffer holds 1000 events. When it is full, the oldest are dropped.
 - Delivery problems never throw into your code. Pass `onError` to be told about them.

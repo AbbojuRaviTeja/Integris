@@ -9,6 +9,7 @@ Integris is an API integration failure intelligence platform that monitors third
 - [Decision records](docs/decisions/README.md)
 - [Deployment](docs/deployment.md): run it on a server with Docker
 - [Event ingestion](docs/system-design/event-ingestion.md): the event format and how it is versioned
+- [Failure recovery](docs/system-design/failure-recovery.md): retries, failed events and what happens under load
 - API reference: Swagger UI at `/docs` on the running API
 - [Node.js SDK](packages/sdk-node/README.md)
 

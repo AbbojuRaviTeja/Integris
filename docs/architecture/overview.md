@@ -61,7 +61,7 @@ sequenceDiagram
     Worker->>Redis: Schedule a recovery check
 ```
 
-If processing fails, the job is retried up to five times. Retrying is safe because an event ID is stored only once per organization.
+If processing fails, the job is tried up to eight times over about two minutes. Retrying is safe because an event ID is stored only once per organization. A batch that still fails is saved so it can be inspected and replayed; see [failure recovery](../system-design/failure-recovery.md).
 
 ## Detection rules
 

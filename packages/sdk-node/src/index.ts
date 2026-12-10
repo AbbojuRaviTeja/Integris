@@ -195,7 +195,9 @@ export class IntegrisClient {
     let result = await this.send(batch);
     for (let attempt = 0; attempt < maxRetries; attempt += 1) {
       if (result.delivered || !result.retryable) break;
-      await new Promise((resolve) => setTimeout(resolve, baseDelay * 2 ** attempt));
+      // Jitter: a random part of the wait, so many clients do not retry at the same moment.
+      const delay = baseDelay * 2 ** attempt * (0.5 + Math.random() / 2);
+      await new Promise((resolve) => setTimeout(resolve, delay));
       result = await this.send(batch);
     }
     return result;

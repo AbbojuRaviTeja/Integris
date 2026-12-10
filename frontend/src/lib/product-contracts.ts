@@ -144,6 +144,16 @@ export const apiKeySchema = z.object({
 
 export const createdApiKeySchema = apiKeySchema.extend({ key: z.string().min(1) });
 
+export const failedBatchSchema = z.object({
+  id: z.string().uuid(),
+  status: z.enum(["FAILED", "REPLAYING", "REPLAYED"]),
+  reason: z.string(),
+  attempts: z.number(),
+  eventCount: z.number(),
+  replayCount: z.number(),
+  failedAt: z.string().datetime(),
+});
+
 export const schemaHistoryEntrySchema = z.object({
   id: z.string().uuid(),
   integrationId: z.string().uuid(),

@@ -9,6 +9,7 @@ import {
   Box,
   CircleHelp,
   Command,
+  Inbox,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -200,6 +201,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             ? "Settings"
             : pathname.startsWith("/profile")
               ? "Profile"
+              : pathname === "/failed-events"
+                ? "Failed events"
               : "Schema history";
   return (
     <div className="app-frame">
@@ -262,6 +265,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="nav-section-label tools-label">DEVELOPER TOOLS</div>
         <nav aria-label="Developer tools" className="side-nav">
+          <Link
+            aria-current={pathname === "/failed-events" ? "page" : undefined}
+            className={`nav-link ${pathname === "/failed-events" ? "nav-link-active" : ""}`}
+            href="/failed-events"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <Inbox aria-hidden="true" size={17} strokeWidth={1.9} />
+            <span>Failed events</span>
+          </Link>
           <Link
             aria-current={pathname.startsWith("/settings/api-keys") ? "page" : undefined}
             className={`nav-link ${pathname.startsWith("/settings/api-keys") ? "nav-link-active" : ""}`}

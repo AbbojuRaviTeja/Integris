@@ -11,4 +11,6 @@ pnpm --filter @integris/worker dev
 
 In production, build the backend and run `pnpm --filter @integris/worker start`.
 
-Failed jobs are retried up to 5 times with exponential backoff. Processing is idempotent, so a retried batch does not create duplicate events.
+Failed jobs are tried up to 8 times with exponential backoff and jitter. Processing is idempotent, so a retried batch does not create duplicate events. A batch that still fails is kept under **Failed events** in the dashboard; see [failure recovery](../docs/system-design/failure-recovery.md).
+
+`WORKER_CONCURRENCY` sets how many batches one worker processes at the same time (default 5).

@@ -22,6 +22,7 @@ const routes: Record<string, RegExp[]> = {
     /^profile$/,
     /^api-keys$/,
     /^schema-history$/,
+    /^failed-events$/,
     /^auth\/two-factor$/,
   ],
   POST: [
@@ -31,6 +32,7 @@ const routes: Record<string, RegExp[]> = {
     /^organization\/invitations$/,
     /^api-keys$/,
     new RegExp(`^api-keys/${uuid}/rotate$`),
+    new RegExp(`^failed-events/${uuid}/replay$`),
   ],
   PATCH: [
     /^organization$/,

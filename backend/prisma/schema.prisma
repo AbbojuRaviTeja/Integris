@@ -104,6 +104,7 @@ model Organization {
   incidentStatusHistory IncidentStatusHistory[]
   auditLogs             AuditLog[]
   refreshTokens         RefreshToken[]
+  failedBatches         FailedBatch[]
 
   @@map("organizations")
 }
@@ -211,6 +212,32 @@ model ApiEndpoint {
   @@unique([integrationId, method, endpoint], map: "api_endpoints_integration_method_endpoint_key")
   @@index([organizationId])
   @@map("api_endpoints")
+}
+
+enum FailedBatchStatus {
+  FAILED
+  REPLAYING
+  REPLAYED
+}
+
+/// A batch of events the worker gave up on, kept so it can be inspected and sent again.
+model FailedBatch {
+  id                  String            @id @db.Uuid
+  organizationId      String            @map("organization_id") @db.Uuid
+  apiKeyId            String            @map("api_key_id")
+  apiKeyIntegrationId String?           @map("api_key_integration_id")
+  events              Json
+  eventCount          Int               @map("event_count")
+  reason              String
+  attempts            Int
+  status              FailedBatchStatus @default(FAILED)
+  replayCount         Int               @default(0) @map("replay_count")
+  failedAt            DateTime          @default(now()) @map("failed_at") @db.Timestamptz(3)
+  replayedAt          DateTime?         @map("replayed_at") @db.Timestamptz(3)
+  organization        Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, failedAt])
+  @@map("failed_batches")
 }
 
 model ApiEvent {
