@@ -65,6 +65,13 @@ Invoke-RestMethod http://localhost:3001/v1/health/ready
 
 The placeholder JWT secret is rejected at startup. Use a unique random value of at least 32 characters for local development and production.
 
+Run the backend tests. The unit tests need nothing running; the end-to-end tests need the database, Redis, the API and the worker, and should only be run against a local database:
+
+```powershell
+pnpm --filter @integris/backend test
+pnpm --filter @integris/backend test:e2e
+```
+
 Verify tenant row-level security (the SQL test rolls back its fixture data):
 
 ```powershell

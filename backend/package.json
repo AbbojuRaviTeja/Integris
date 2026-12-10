@@ -12,6 +12,8 @@
     "worker:dev": "prisma generate && nest start --watch --entryFile worker -p tsconfig.worker.json",
     "worker:prod": "node dist/worker.js",
     "typecheck": "prisma generate && tsc --noEmit",
+    "test": "prisma generate && tsc -p tsconfig.json --outDir dist-test --incremental false && node --test test/unit/*.test.js",
+    "test:e2e": "node --test --test-concurrency=1 test/e2e/*.test.js",
     "db:generate": "prisma generate",
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
