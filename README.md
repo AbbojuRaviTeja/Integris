@@ -14,6 +14,7 @@ Integris is an API integration failure intelligence platform that monitors third
 - [Anomaly detection](docs/system-design/anomaly-detection.md): noticing what is unusual for you
 - [Schema detection](docs/system-design/schema-detection.md): how changed API responses are noticed
 - [Kafka](docs/system-design/kafka-architecture.md): the optional Kafka pipeline, explained from the start
+- [Analytics](docs/system-design/clickhouse-design.md): why ClickHouse, and how events get there
 - [Caching](docs/system-design/caching.md): what is kept in Redis, and what happens without it
 - [Failure recovery](docs/system-design/failure-recovery.md): retries, failed events and what happens under load
 - API reference: Swagger UI at `/docs` on the running API

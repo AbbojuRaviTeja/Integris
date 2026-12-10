@@ -36,6 +36,9 @@ importers:
 
   backend:
     dependencies:
+      '@clickhouse/client':
+        specifier: 1.26.0
+        version: 1.26.0
       '@confluentinc/kafka-javascript':
         specifier: 1.11.1
         version: 1.11.1
@@ -283,6 +286,10 @@ packages:
 
   '@borewit/text-codec@0.2.3':
     resolution: {integrity: sha512-49CycTz1aAZmvFcwkeFyhud1HUmRIB5Tabf7ALV+VA4Iu85MTfz2cUwzPagMFAdVBvrWdkCxG67I30tUwwpKsw==}
+
+  '@clickhouse/client@1.26.0':
+    resolution: {integrity: sha512-3utFAT/UXuGpiX4TyqOAmaxq+Qt8mi82Fyyt2ZJk9pVGc70UASSVavkVM03Sm4KC0ij1Z6iE4Z/3YbbO1tJI0A==}
+    engines: {node: '>=22'}
 
   '@colors/colors@1.5.0':
     resolution: {integrity: sha512-ooWCrlZP11i8GImSjTHYHLkvFDP48nS4+204nGb1RiX/WXYHmJA2III9/e2DWVabCESdW7hBAEzHRqUn9OUVvQ==}
@@ -4328,6 +4335,8 @@ snapshots:
       '@babel/helper-validator-identifier': 7.29.17
 
   '@borewit/text-codec@0.2.3': {}
+
+  '@clickhouse/client@1.26.0': {}
 
   '@colors/colors@1.5.0':
     optional: true

@@ -25,6 +25,7 @@ const routes: Record<string, RegExp[]> = {
     /^schema-history$/,
     /^response-schemas$/,
     /^failed-events$/,
+    /^analytics\/(overview|errors|latency|providers|endpoints|request-volume)$/,
     /^auth\/two-factor$/,
   ],
   POST: [

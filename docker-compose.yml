@@ -44,7 +44,27 @@ services:
       interval: 3s
       retries: 40
 
+  # Analytics database, only needed for the Analytics page:
+  #   docker compose --profile analytics up -d
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8-alpine
+    profiles: ["analytics"]
+    environment:
+      CLICKHOUSE_DB: integris
+      CLICKHOUSE_USER: integris
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-integris-local}
+    ports:
+      - "127.0.0.1:8123:8123"
+    mem_limit: 1g
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      interval: 3s
+      retries: 40
+
 volumes:
   postgres_data:
   redis_data:
   redpanda_data:
+  clickhouse_data:

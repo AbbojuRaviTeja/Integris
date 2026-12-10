@@ -88,12 +88,14 @@ jobs:
           pnpm --filter @integris/frontend exec playwright install --with-deps chromium
           pnpm --filter @integris/frontend test:e2e
 
-      # The same API tests, with events carried by Kafka instead of Redis.
-      - name: API tests through Kafka
+      # The same API tests, with events carried by Kafka instead of Redis, plus the
+      # analytics tests.
+      - name: API tests with Kafka and ClickHouse
         env:
           EVENT_PIPELINE: kafka
+          CLICKHOUSE_URL: http://integris:integris-local@127.0.0.1:8123/integris
         run: |
-          docker compose --profile kafka up -d --wait redpanda
+          docker compose --profile kafka --profile analytics up -d --wait redpanda clickhouse
           pkill -f 'node dist/main.js'
           pkill -f 'node dist/worker.js'
           timeout 30 bash -c 'while curl -sf -o /dev/null http://localhost:3001/v1/health; do sleep 1; done'

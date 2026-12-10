@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common";
 import { IncidentStatus, Prisma } from "../generated/prisma/client";
+import { analyticsEnabled, toAnalyticsEvent } from "../analytics/analytics-event";
 import { PrismaService } from "../database/prisma.service";
 import { checkAnomalies } from "../anomaly/anomaly-check";
 import { rulesFor, type DetectionSettings } from "../detection/rules";
@@ -66,6 +67,7 @@ export class EventsService {
         );
         // The newest call to each target in this batch, for rules about many calls together.
         const targets = new Map<string, Target>();
+        const forAnalytics: Prisma.AnalyticsOutboxCreateManyInput[] = [];
         let accepted = 0;
         let duplicates = 0;
         // Incident ID to the latest failure it received in this batch.
@@ -98,12 +100,13 @@ export class EventsService {
             event.operation,
             event.endpoint,
           );
-          const { tenantId, ...fields } = normalizeEvent(event, {
+          const canonical = normalizeEvent(event, {
             organizationId: apiKey.organizationId,
             integration,
             failure,
             receivedAt,
           });
+          const { tenantId, ...fields } = canonical;
           // ON CONFLICT DO NOTHING: a failed INSERT would abort the whole PostgreSQL
           // transaction, so duplicates must not raise.
           const inserted = await transaction.apiEvent.createMany({
@@ -122,6 +125,12 @@ export class EventsService {
             continue;
           }
           accepted += 1;
+          if (analyticsEnabled()) {
+            forAnalytics.push({
+              organizationId: tenantId,
+              event: toAnalyticsEvent(canonical),
+            });
+          }
           const succeeded =
             !failure &&
             event.statusCode !== undefined &&
@@ -179,6 +188,11 @@ export class EventsService {
               lastSeenAt: incident.lastSeenAt,
             });
           }
+        }
+
+        // In the same transaction as the events, so analytics misses none.
+        if (forAnalytics.length) {
+          await transaction.analyticsOutbox.createMany({ data: forAnalytics });
         }
 
         // In a fixed order, so two workers cannot wait for each other's locks.

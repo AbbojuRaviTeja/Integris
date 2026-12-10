@@ -24,6 +24,9 @@ x-backend: &backend
     EVENT_PIPELINE: ${EVENT_PIPELINE:-redis}
     KAFKA_BROKERS: ${KAFKA_BROKERS:-redpanda:9092}
     KAFKA_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR:-1}
+    # For the Analytics page, add --profile analytics and set, with your password:
+    #   CLICKHOUSE_URL=http://integris:PASSWORD@clickhouse:8123/integris
+    CLICKHOUSE_URL: ${CLICKHOUSE_URL:-}
 
 services:
   postgres:
@@ -80,6 +83,17 @@ services:
     volumes:
       - redpanda_data:/var/lib/redpanda/data
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8-alpine
+    profiles: ["analytics"]
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: integris
+      CLICKHOUSE_USER: integris
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+
   migrate:
     <<: *backend
     restart: "no"
@@ -125,3 +139,4 @@ volumes:
   postgres_data:
   redis_data:
   redpanda_data:
+  clickhouse_data:

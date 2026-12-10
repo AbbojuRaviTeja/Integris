@@ -111,6 +111,7 @@ model Organization {
   failedBatches         FailedBatch[]
   responseSchemas       ResponseSchema[]
   outboxMessages OutboxMessage[]
+  analyticsOutbox AnalyticsOutbox[]
 
   @@map("organizations")
 }
@@ -303,6 +304,15 @@ model OutboxMessage {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@map("outbox_messages")
+}
+
+model AnalyticsOutbox {
+  id             BigInt       @id @default(autoincrement())
+  organizationId String       @map("organization_id") @db.Uuid
+  event          Json
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("analytics_outbox")
 }
 
 model ApiEvent {

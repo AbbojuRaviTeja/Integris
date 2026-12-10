@@ -20,6 +20,7 @@
     "db:studio": "prisma studio"
   },
   "dependencies": {
+    "@clickhouse/client": "1.26.0",
     "@confluentinc/kafka-javascript": "1.11.1",
     "@nestjs/common": "12.6.3",
     "@nestjs/config": "12.1.1",

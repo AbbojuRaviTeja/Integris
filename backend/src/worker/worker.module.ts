@@ -5,6 +5,8 @@ import { CacheModule } from "../cache/cache.module";
 import { KafkaModule } from "../kafka/kafka.module";
 import { BatchConsumer } from "./batch-consumer.service";
 import { OutboxRelay } from "./outbox-relay.service";
+import { AnalyticsExporter } from "./analytics-exporter.service";
+import { ClickHouseService } from "../analytics/clickhouse.service";
 import { EventsService } from "../events/events.service";
 import { DeadLetterService } from "./dead-letter.service";
 import { EventProcessor } from "./event.processor";
@@ -16,6 +18,14 @@ import { EventProcessor } from "./event.processor";
     CacheModule,
     KafkaModule,
   ],
-  providers: [EventsService, DeadLetterService, EventProcessor, BatchConsumer, OutboxRelay],
+  providers: [
+    EventsService,
+    DeadLetterService,
+    EventProcessor,
+    BatchConsumer,
+    OutboxRelay,
+    ClickHouseService,
+    AnalyticsExporter,
+  ],
 })
 export class WorkerModule {}

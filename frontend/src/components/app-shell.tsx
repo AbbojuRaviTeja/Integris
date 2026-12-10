@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
+  BarChart3,
   Blocks,
   BookOpen,
   Box,
@@ -31,6 +32,7 @@ const navigation = [
   { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
   { label: "Integrations", href: "/integrations", icon: Blocks },
   { label: "Incidents", href: "/incidents", icon: AlertTriangle },
+  { label: "Analytics", href: "/analytics", icon: BarChart3 },
   { label: "Schema history", href: "/schema-history", icon: BookOpen },
 ];
 
@@ -201,6 +203,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             ? "Settings"
             : pathname.startsWith("/profile")
               ? "Profile"
+              : pathname === "/analytics"
+                ? "Analytics"
               : pathname === "/failed-events"
                 ? "Failed events"
               : "Schema history";

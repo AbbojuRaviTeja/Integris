@@ -1461,3 +1461,15 @@ a.nav-link:hover {
     gap: 6px;
   }
 }
+
+.analytics-chart .section-heading h2 {
+  line-height: 1.7;
+}
+
+.analytics-chart .chart-wrap {
+  margin-top: 14px;
+}
+
+.analytics-chart .section-heading p {
+  margin-top: 8px;
+}

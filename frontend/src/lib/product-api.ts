@@ -29,7 +29,7 @@ import {
 } from "@/lib/product-contracts";
 import { z } from "zod";
 
-async function requestProduct(path: string, init?: RequestInit): Promise<unknown> {
+export async function requestProduct(path: string, init?: RequestInit): Promise<unknown> {
   const response = await authFetch(`/api/product/${path}`, {
     ...init,
     cache: "no-store",
@@ -60,7 +60,7 @@ async function requestProduct(path: string, init?: RequestInit): Promise<unknown
   return payload;
 }
 
-function parseResponse<T>(schema: z.ZodType<T>, value: unknown): T {
+export function parseResponse<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) {
     throw new ApiRequestError("The API returned a response with an invalid shape.", 502);
