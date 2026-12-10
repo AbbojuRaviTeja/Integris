@@ -154,6 +154,25 @@ export const failedBatchSchema = z.object({
   failedAt: z.string().datetime(),
 });
 
+// Loose, so settings this app does not show survive being saved again.
+export const detectionSettingsSchema = z.looseObject({
+  slowCallMs: z.number().optional(),
+  ignoredStatusCodes: z.array(z.number()).optional(),
+  errorRate: z
+    .object({ percent: z.number(), windowMinutes: z.number(), minCalls: z.number() })
+    .nullish(),
+  latency: z
+    .object({
+      percentile: z.number(),
+      thresholdMs: z.number(),
+      windowMinutes: z.number(),
+      minCalls: z.number(),
+    })
+    .nullish(),
+});
+
+export type DetectionSettings = z.infer<typeof detectionSettingsSchema>;
+
 export const responseVersionSchema = z.object({
   id: z.string().uuid(),
   operation: z.string(),

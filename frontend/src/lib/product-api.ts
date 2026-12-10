@@ -5,6 +5,7 @@ import {
   apiKeySchema,
   createdApiKeySchema,
   createdInvitationSchema,
+  detectionSettingsSchema,
   failedBatchSchema,
   incidentDetailSchema,
   incidentSchema,
@@ -17,6 +18,7 @@ import {
   responseVersionSchema,
   schemaHistoryEntrySchema,
   type ApiKeyRecord,
+  type DetectionSettings,
   type IncidentDetail,
   type IncidentRecord,
   type IntegrationRecord,
@@ -299,6 +301,20 @@ export async function fetchFailedBatches() {
 
 export async function replayFailedBatch(id: string) {
   await requestProduct(`failed-events/${id}/replay`, { method: "POST" });
+}
+
+export async function fetchDetectionSettings(integrationId: string) {
+  return parseResponse(
+    z.object({ settings: detectionSettingsSchema }),
+    await requestProduct(`integrations/${integrationId}/detection`),
+  ).settings;
+}
+
+export async function saveDetectionSettings(integrationId: string, settings: DetectionSettings) {
+  await requestProduct(`integrations/${integrationId}/detection`, {
+    method: "PUT",
+    body: JSON.stringify(settings),
+  });
 }
 
 export async function fetchResponseVersions() {

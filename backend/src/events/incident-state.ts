@@ -1,4 +1,5 @@
 import {
+  Environment,
   IncidentCategory,
   IncidentSeverity,
   IncidentStatus,
@@ -17,6 +18,82 @@ export async function lockIncidentGroup(
 ): Promise<void> {
   const lockKey = `${organizationId}:${integrationId}:${environment}:${groupKey}`;
   await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
+}
+
+export type IncidentSignal = {
+  organizationId: string;
+  integrationId: string;
+  environment: Environment;
+  groupKey: string;
+  category: IncidentCategory;
+  severity: IncidentSeverity;
+  title: string;
+  description: string;
+  /** An event that shows the problem. */
+  eventId: string;
+  timestamp: Date;
+};
+
+const severityOrder: IncidentSeverity[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+
+/**
+ * For problems found by looking at many calls: adds to the open incident of this group, or
+ * opens one. Returns its ID.
+ */
+export async function openOrTouchIncident(
+  transaction: Prisma.TransactionClient,
+  signal: IncidentSignal,
+): Promise<string> {
+  const { organizationId, integrationId, environment, groupKey, eventId, timestamp } = signal;
+  await lockIncidentGroup(transaction, organizationId, integrationId, environment, groupKey);
+  const open = await transaction.incident.findFirst({
+    where: {
+      organizationId,
+      integrationId,
+      environment,
+      groupKey,
+      status: { not: IncidentStatus.RESOLVED },
+    },
+    select: { id: true, severity: true, lastSeenAt: true },
+  });
+  let id = open?.id;
+  if (open) {
+    const worse = severityOrder.indexOf(signal.severity) > severityOrder.indexOf(open.severity);
+    await transaction.incident.update({
+      where: { id: open.id },
+      data: {
+        lastSeenAt: timestamp > open.lastSeenAt ? timestamp : open.lastSeenAt,
+        description: signal.description,
+        severity: worse ? signal.severity : open.severity,
+      },
+    });
+  } else {
+    const incident = await transaction.incident.create({
+      data: {
+        organizationId,
+        integrationId,
+        environment,
+        groupKey,
+        category: signal.category,
+        severity: signal.severity,
+        title: signal.title,
+        description: signal.description,
+        status: IncidentStatus.OPEN,
+        firstSeenAt: timestamp,
+        lastSeenAt: timestamp,
+      },
+      select: { id: true },
+    });
+    id = incident.id;
+    await transaction.incidentStatusHistory.create({
+      data: { organizationId, incidentId: id, toStatus: IncidentStatus.OPEN },
+    });
+  }
+  await transaction.incidentEvent.createMany({
+    data: [{ organizationId, incidentId: id!, eventId }],
+    skipDuplicates: true,
+  });
+  return id!;
 }
 
 /**
@@ -75,7 +152,12 @@ export async function resolveRecoveredIncidents(
     const success = await transaction.apiEvent.findFirst({
       where: {
         integrationId,
-        targetKey: targetKey(integrationId, incident.environment, failed.operation, failed.endpoint),
+        targetKey: targetKey(
+          integrationId,
+          incident.environment,
+          failed.operation,
+          failed.endpoint,
+        ),
         failureGroupKey: null,
         statusCode: { gte: 200, lt: 400 },
         timestamp: { gt: incident.lastSeenAt },

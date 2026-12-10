@@ -8,6 +8,7 @@ import { IntegrationsModule } from "./integrations/integrations.module";
 import { IncidentsModule } from "./incidents/incidents.module";
 import { WorkspaceModule } from "./workspace/workspace.module";
 import { EventsModule } from "./events/events.module";
+import { DetectionModule } from "./detection/detection.module";
 import { ResponseSchemasModule } from "./schemas/response-schemas.module";
 
 @Module({
@@ -21,6 +22,7 @@ import { ResponseSchemasModule } from "./schemas/response-schemas.module";
     WorkspaceModule,
     EventsModule,
     ResponseSchemasModule,
+    DetectionModule,
     HealthModule,
   ],
 })

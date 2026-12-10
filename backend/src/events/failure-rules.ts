@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Environment, IncidentCategory, IncidentSeverity } from "../generated/prisma/client";
+import { defaultRules, type Rules } from "../detection/rules";
 import type { IngestEventDto } from "./events.dto";
 
 /** Failures must reach their threshold within this window to open an incident. */
@@ -24,8 +25,10 @@ export const failureThresholds: Record<IncidentCategory, number> = {
   HIGH_LATENCY: 5,
   UNEXPECTED_STATUS: 5,
   UNKNOWN: 5,
-  // Not found by counting failures; see schemas/observe-response.ts.
+  // Not found by counting failures; see schemas/observe-response.ts and
+  // detection/window-rules.ts.
   SCHEMA_CHANGE: 1,
+  ERROR_RATE: 1,
 };
 
 export type DetectedFailure = {
@@ -58,9 +61,14 @@ export function targetKey(
 export function detectFailure(
   event: IngestEventDto,
   integrationId: string,
+  rules: Pick<Rules, "slowCallMs" | "ignoredStatusCodes"> = defaultRules,
 ): DetectedFailure | null {
   const errorType = (event.errorType ?? "").toUpperCase();
   const status = event.statusCode;
+  // A status the workspace expects, such as 404 for "no such customer", is not a failure.
+  if (status !== undefined && !errorType && rules.ignoredStatusCodes.includes(status)) {
+    return null;
+  }
   let category: IncidentCategory | null = null;
   let severity: IncidentSeverity = IncidentSeverity.MEDIUM;
 
@@ -87,7 +95,7 @@ export function detectFailure(
   } else if (status !== undefined && status >= 500) {
     category = IncidentCategory.PROVIDER_SERVER_ERROR;
     severity = IncidentSeverity.HIGH;
-  } else if (event.latencyMs !== undefined && event.latencyMs >= 3_000) {
+  } else if (event.latencyMs !== undefined && event.latencyMs >= rules.slowCallMs) {
     category = IncidentCategory.HIGH_LATENCY;
   } else if (status !== undefined && status >= 400) {
     category = IncidentCategory.UNEXPECTED_STATUS;
@@ -118,9 +126,13 @@ export function detectFailure(
 }
 
 /** True when `required` of the sorted timestamps fall within one failure window. */
-export function reachesThreshold(sortedTimes: Date[], required: number): boolean {
+export function reachesThreshold(
+  sortedTimes: Date[],
+  required: number,
+  windowMs = failureWindowMs,
+): boolean {
   return sortedTimes.some((start, index) => {
     const last = sortedTimes[index + required - 1];
-    return last !== undefined && last.getTime() - start.getTime() <= failureWindowMs;
+    return last !== undefined && last.getTime() - start.getTime() <= windowMs;
   });
 }

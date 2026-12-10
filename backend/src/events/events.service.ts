@@ -1,6 +1,8 @@
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common";
 import { IncidentStatus, Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../database/prisma.service";
+import { rulesFor, type DetectionSettings } from "../detection/rules";
+import { checkWindowRules, type Target } from "../detection/window-rules";
 import { observeResponse } from "../schemas/observe-response";
 import { parseShape } from "../schemas/shape";
 import type { IngestEventDto } from "./events.dto";
@@ -8,7 +10,6 @@ import type { ApiKeyPrincipal } from "./events.types";
 import {
   detectFailure,
   failureThresholds,
-  failureWindowMs,
   reachesThreshold,
   targetKey,
   type DetectedFailure,
@@ -27,6 +28,8 @@ type RecordedFailure = {
   eventId: string;
   timestamp: Date;
   failure: DetectedFailure;
+  windowMs: number;
+  required: number;
 };
 
 @Injectable()
@@ -52,6 +55,14 @@ export class EventsService {
         const integrationById = new Map(
           integrations.map((integration) => [integration.id, integration]),
         );
+        const saved = await transaction.detectionSettings.findMany({
+          where: { integrationId: { in: integrationIds } },
+        });
+        const settingsById = new Map(
+          saved.map((row) => [row.integrationId, row.settings as DetectionSettings]),
+        );
+        // The newest call to each target in this batch, for rules about many calls together.
+        const targets = new Map<string, Target>();
         let accepted = 0;
         let duplicates = 0;
         // Incident ID to the latest failure it received in this batch.
@@ -76,7 +87,14 @@ export class EventsService {
               "Event timestamps cannot be more than five minutes in the future.",
             );
           }
-          const failure = detectFailure(event, integration.id);
+          const rules = rulesFor(settingsById.get(integration.id), event.operation);
+          const failure = detectFailure(event, integration.id, rules);
+          const target = targetKey(
+            integration.id,
+            event.environment,
+            event.operation,
+            event.endpoint,
+          );
           const { tenantId, ...fields } = normalizeEvent(event, {
             organizationId: apiKey.organizationId,
             integration,
@@ -90,12 +108,7 @@ export class EventsService {
               {
                 ...fields,
                 organizationId: tenantId,
-                targetKey: targetKey(
-                  integration.id,
-                  event.environment,
-                  event.operation,
-                  event.endpoint,
-                ),
+                targetKey: target,
                 failureGroupKey: failure?.groupKey ?? null,
               },
             ],
@@ -119,23 +132,29 @@ export class EventsService {
           if (!integration.monitoringEnabled) {
             continue;
           }
+          targets.set(target, {
+            organizationId: apiKey.organizationId,
+            integrationId: integration.id,
+            environment: event.environment,
+            targetKey: target,
+            operation: fields.operation,
+            eventId: event.eventId,
+            timestamp,
+          });
           const shape = succeeded && event.responseShape ? parseShape(event.responseShape) : null;
           if (shape) {
             await observeResponse(transaction, {
               organizationId: apiKey.organizationId,
               integrationId: integration.id,
               environment: event.environment,
-              targetKey: targetKey(
-                integration.id,
-                event.environment,
-                event.operation,
-                event.endpoint,
-              ),
+              targetKey: target,
               operation: fields.operation,
               endpoint: fields.endpoint,
               eventId: event.eventId,
               timestamp,
               shape,
+              learningSamples: rules.schemaLearningSamples,
+              confirmationSamples: rules.schemaConfirmationSamples,
             });
           }
           if (!failure) {
@@ -148,11 +167,24 @@ export class EventsService {
             eventId: event.eventId,
             timestamp,
             failure,
+            windowMs: rules.windowMinutes * 60_000,
+            required: rules.failuresToOpen ?? failureThresholds[failure.category],
           });
           if (incident) {
             touchedIncidents.set(incident.id, {
               integrationId: integration.id,
               lastSeenAt: incident.lastSeenAt,
+            });
+          }
+        }
+
+        // In a fixed order, so two workers cannot wait for each other's locks.
+        for (const [key, target] of [...targets].sort(([a], [b]) => a.localeCompare(b))) {
+          const rules = rulesFor(settingsById.get(target.integrationId), target.operation);
+          for (const id of await checkWindowRules(transaction, target, rules)) {
+            touchedIncidents.set(id, {
+              integrationId: target.integrationId,
+              lastSeenAt: targets.get(key)!.timestamp,
             });
           }
         }
@@ -210,7 +242,16 @@ export class EventsService {
    */
   private async recordFailure(
     transaction: Prisma.TransactionClient,
-    { organizationId, integrationId, environment, eventId, timestamp, failure }: RecordedFailure,
+    {
+      organizationId,
+      integrationId,
+      environment,
+      eventId,
+      timestamp,
+      failure,
+      windowMs,
+      required,
+    }: RecordedFailure,
   ): Promise<{ id: string; lastSeenAt: Date } | null> {
     await lockIncidentGroup(
       transaction,
@@ -246,8 +287,8 @@ export class EventsService {
         environment,
         failureGroupKey: failure.groupKey,
         timestamp: {
-          gte: new Date(timestamp.getTime() - failureWindowMs),
-          lte: new Date(timestamp.getTime() + failureWindowMs),
+          gte: new Date(timestamp.getTime() - windowMs),
+          lte: new Date(timestamp.getTime() + windowMs),
         },
         incidentEvents: { none: {} },
       },
@@ -261,7 +302,8 @@ export class EventsService {
       !last ||
       !reachesThreshold(
         recent.map((event) => event.timestamp),
-        failureThresholds[failure.category],
+        required,
+        windowMs,
       )
     ) {
       return null;

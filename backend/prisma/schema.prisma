@@ -47,6 +47,7 @@ enum IncidentCategory {
   HIGH_LATENCY
   UNKNOWN
   SCHEMA_CHANGE
+  ERROR_RATE
 
   @@map("incident_category")
 }
@@ -160,6 +161,7 @@ model Integration {
   events            ApiEvent[]
   incidents         Incident[]
   responseSchemas   ResponseSchema[]
+  detectionSettings DetectionSettings?
 
   @@unique([id, organizationId], map: "integrations_id_organization_key")
   @@unique([organizationId, name], map: "integrations_organization_name_key")
@@ -215,6 +217,18 @@ model ApiEndpoint {
   @@unique([integrationId, method, endpoint], map: "api_endpoints_integration_method_endpoint_key")
   @@index([organizationId])
   @@map("api_endpoints")
+}
+
+/// Limits chosen for one integration. See src/detection/rules.ts.
+model DetectionSettings {
+  integrationId  String      @id @map("integration_id") @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  settings       Json
+  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  integration    Integration @relation(fields: [integrationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@unique([integrationId, organizationId])
+  @@map("detection_settings")
 }
 
 enum ResponseSchemaStatus {

@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { DetectionCard } from "@/components/detection-card";
 import { getIntegrationPresentation } from "@/components/workspace-preferences";
 import {
   ConfirmDialog,
@@ -433,6 +434,7 @@ export function IntegrationDetailsPage({ integrationId }: { integrationId: strin
               <EmptyState description="Add an endpoint to track its configuration." title="No endpoint definitions" />
             )}
           </section>
+          <DetectionCard integrationId={integrationId} />
           <section className="detail-card detail-card-wide">
             <div className="section-heading">
               <div><h2>Related incidents</h2><p>Incidents detected from submitted telemetry.</p></div>

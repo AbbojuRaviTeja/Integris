@@ -1,0 +1,66 @@
+/** What counts as a problem, for one integration. Anything not set uses the default. */
+export type ErrorRateRule = { percent: number; windowMinutes: number; minCalls: number };
+
+export type LatencyRule = {
+  percentile: 95 | 99;
+  thresholdMs: number;
+  windowMinutes: number;
+  minCalls: number;
+};
+
+/** The settings that can also be changed for a single operation. */
+export type OperationRules = {
+  slowCallMs?: number;
+  ignoredStatusCodes?: number[];
+  errorRate?: ErrorRateRule | null;
+  latency?: LatencyRule | null;
+};
+
+export type DetectionSettings = OperationRules & {
+  /** Minutes within which repeated failures must happen to open an incident. */
+  windowMinutes?: number;
+  /** Failures of one kind needed to open an incident. Replaces the per-kind defaults. */
+  failuresToOpen?: number | null;
+  schemaLearningSamples?: number;
+  schemaConfirmationSamples?: number;
+  operations?: (OperationRules & { operation: string })[];
+};
+
+export type Rules = {
+  slowCallMs: number;
+  ignoredStatusCodes: number[];
+  errorRate: ErrorRateRule | null;
+  latency: LatencyRule | null;
+  windowMinutes: number;
+  failuresToOpen: number | null;
+  schemaLearningSamples: number;
+  schemaConfirmationSamples: number;
+};
+
+export const allowedWindowMinutes = [1, 5, 15, 60];
+
+export const defaultRules: Rules = {
+  slowCallMs: 3000,
+  ignoredStatusCodes: [],
+  // Rate and percentile rules are off until someone chooses limits that suit their traffic.
+  errorRate: null,
+  latency: null,
+  windowMinutes: 5,
+  failuresToOpen: null,
+  schemaLearningSamples: 5,
+  schemaConfirmationSamples: 3,
+};
+
+/** Defaults, then the integration's settings, then those for the operation. */
+export function rulesFor(settings: DetectionSettings | undefined, operation: string): Rules {
+  const { operations, ...integration } = settings ?? {};
+  const wanted = operation.trim().toLowerCase();
+  const own = operations?.find((item) => item.operation.trim().toLowerCase() === wanted);
+  const merged: Record<string, unknown> = { ...defaultRules };
+  for (const layer of [integration, own ?? {}]) {
+    for (const [key, value] of Object.entries(layer)) {
+      if (value !== undefined && key !== "operation") merged[key] = value;
+    }
+  }
+  return merged as Rules;
+}

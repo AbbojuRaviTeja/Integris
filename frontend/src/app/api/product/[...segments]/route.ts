@@ -14,6 +14,7 @@ const routes: Record<string, RegExp[]> = {
     /^integrations$/,
     /^integrations\/providers$/,
     new RegExp(`^integrations/${uuid}$`),
+    new RegExp(`^integrations/${uuid}/detection$`),
     /^incidents$/,
     new RegExp(`^incidents/${uuid}$`),
     /^organization$/,
@@ -35,6 +36,7 @@ const routes: Record<string, RegExp[]> = {
     new RegExp(`^api-keys/${uuid}/rotate$`),
     new RegExp(`^failed-events/${uuid}/replay$`),
   ],
+  PUT: [new RegExp(`^integrations/${uuid}/detection$`)],
   PATCH: [
     /^organization$/,
     /^profile$/,
@@ -126,6 +128,10 @@ export async function GET(request: Request, context: RouteContext) {
 }
 
 export async function POST(request: Request, context: RouteContext) {
+  return handleProductRequest(request, (await context.params).segments);
+}
+
+export async function PUT(request: Request, context: RouteContext) {
   return handleProductRequest(request, (await context.params).segments);
 }
 

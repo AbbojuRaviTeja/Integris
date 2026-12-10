@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { lockIncidentGroup } from "../events/incident-state";
+import { lockIncidentGroup, openOrTouchIncident } from "../events/incident-state";
 import {
   Environment,
   IncidentCategory,
   IncidentSeverity,
-  IncidentStatus,
   Prisma,
 } from "../generated/prisma/client";
 import {
@@ -19,11 +18,6 @@ import {
   type ShapeChange,
 } from "./shape";
 
-/** Responses merged into the first version before anything is compared with it. */
-export const learningSamples = 5;
-/** Responses in a row that must show the same change before it is believed. */
-export const confirmationSamples = 3;
-
 export type ObservedResponse = {
   organizationId: string;
   integrationId: string;
@@ -34,6 +28,10 @@ export type ObservedResponse = {
   eventId: string;
   timestamp: Date;
   shape: Shape;
+  /** Responses merged into the first version before anything is compared with it. */
+  learningSamples: number;
+  /** Responses in a row that must show the same change before it is believed. */
+  confirmationSamples: number;
 };
 
 /**
@@ -83,7 +81,7 @@ export async function observeResponse(
       data: {
         shape: toJson(mergeShapes(currentShape, shape)),
         observations: { increment: 1 },
-        status: current.observations + 1 >= learningSamples ? "CURRENT" : "LEARNING",
+        status: current.observations + 1 >= observed.learningSamples ? "CURRENT" : "LEARNING",
         lastSeenAt: timestamp,
       },
     });
@@ -109,7 +107,7 @@ export async function observeResponse(
   const seen = (repeated?.observations ?? 0) + 1;
   const seenShape = repeated ? mergeShapes(repeated.shape as unknown as Shape, shape) : shape;
   const id = repeated?.id ?? randomUUID();
-  const confirmed = seen >= confirmationSamples;
+  const confirmed = seen >= observed.confirmationSamples;
   const classification = overallClassification(changes);
   if (confirmed) {
     await transaction.responseSchema.update({
@@ -138,70 +136,20 @@ export async function observeResponse(
 }
 
 /** One open incident per endpoint, however many changes it collects. */
-async function reportIncident(
+function reportIncident(
   transaction: Prisma.TransactionClient,
-  {
-    organizationId,
-    integrationId,
-    environment,
-    targetKey,
-    operation,
-    eventId,
-    timestamp,
-  }: ObservedResponse,
+  observed: ObservedResponse,
   changes: ShapeChange[],
   classification: Classification,
 ): Promise<string> {
-  const groupKey = schemaGroup(targetKey);
-  const severity = classification === "BREAKING" ? IncidentSeverity.HIGH : IncidentSeverity.MEDIUM;
-  const description = `The response changed: ${changes.map(describeChange).join("; ")}.`;
-  const open = await transaction.incident.findFirst({
-    where: {
-      organizationId,
-      integrationId,
-      environment,
-      groupKey,
-      status: { not: IncidentStatus.RESOLVED },
-    },
-    select: { id: true, severity: true },
+  return openOrTouchIncident(transaction, {
+    ...observed,
+    groupKey: schemaGroup(observed.targetKey),
+    category: IncidentCategory.SCHEMA_CHANGE,
+    severity: classification === "BREAKING" ? IncidentSeverity.HIGH : IncidentSeverity.MEDIUM,
+    title: `${observed.operation} — response schema changed`,
+    description: `The response changed: ${changes.map(describeChange).join("; ")}.`,
   });
-  if (open) {
-    await transaction.incident.update({
-      where: { id: open.id },
-      data: {
-        lastSeenAt: timestamp,
-        description,
-        severity: open.severity === IncidentSeverity.HIGH ? open.severity : severity,
-      },
-    });
-    await transaction.incidentEvent.create({
-      data: { organizationId, incidentId: open.id, eventId },
-    });
-    return open.id;
-  }
-  const incident = await transaction.incident.create({
-    data: {
-      organizationId,
-      integrationId,
-      environment,
-      groupKey,
-      title: `${operation} — response schema changed`,
-      description,
-      category: IncidentCategory.SCHEMA_CHANGE,
-      severity,
-      status: IncidentStatus.OPEN,
-      firstSeenAt: timestamp,
-      lastSeenAt: timestamp,
-    },
-    select: { id: true },
-  });
-  await transaction.incidentStatusHistory.create({
-    data: { organizationId, incidentId: incident.id, toStatus: IncidentStatus.OPEN },
-  });
-  await transaction.incidentEvent.create({
-    data: { organizationId, incidentId: incident.id, eventId },
-  });
-  return incident.id;
 }
 
 function schemaGroup(targetKey: string): string {
