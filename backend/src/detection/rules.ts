@@ -1,3 +1,5 @@
+import type { Importance } from "../incidents/lifecycle";
+
 /** What counts as a problem, for one integration. Anything not set uses the default. */
 export type ErrorRateRule = { percent: number; windowMinutes: number; minCalls: number };
 
@@ -28,6 +30,10 @@ export type OperationRules = {
 };
 
 export type DetectionSettings = OperationRules & {
+  /** How much this integration matters to you. Changes how serious its incidents are. */
+  importance?: Importance;
+  /** Successful calls needed, after a quiet spell, before an incident resolves itself. */
+  recoverySuccesses?: number;
   /** Minutes within which repeated failures must happen to open an incident. */
   windowMinutes?: number;
   /** Failures of one kind needed to open an incident. Replaces the per-kind defaults. */
@@ -39,6 +45,8 @@ export type DetectionSettings = OperationRules & {
 };
 
 export type Rules = {
+  importance: Importance;
+  recoverySuccesses: number;
   slowCallMs: number;
   ignoredStatusCodes: number[];
   errorRate: ErrorRateRule | null;
@@ -53,6 +61,8 @@ export type Rules = {
 export const allowedWindowMinutes = [1, 5, 15, 60];
 
 export const defaultRules: Rules = {
+  importance: "normal",
+  recoverySuccesses: 3,
   slowCallMs: 3000,
   ignoredStatusCodes: [],
   // Rate and percentile rules are off until someone chooses limits that suit their traffic.

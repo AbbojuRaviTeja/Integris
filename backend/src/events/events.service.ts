@@ -16,6 +16,8 @@ import {
   type DetectedFailure,
 } from "./failure-rules";
 import {
+  addToIncident,
+  createOrReopenIncident,
   lockIncidentGroup,
   refreshIntegrationStatus,
   resolveRecoveredIncidents,
@@ -306,15 +308,17 @@ export class EventsService {
         groupKey: failure.groupKey,
         status: { not: IncidentStatus.RESOLVED },
       },
-      orderBy: { lastSeenAt: "desc" },
-      select: { id: true, lastSeenAt: true },
+      select: { id: true },
     });
     if (existing) {
-      const lastSeenAt = timestamp > existing.lastSeenAt ? timestamp : existing.lastSeenAt;
-      await transaction.incident.update({ where: { id: existing.id }, data: { lastSeenAt } });
-      await transaction.incidentEvent.create({
-        data: { organizationId, incidentId: existing.id, eventId },
-      });
+      const { lastSeenAt } = await addToIncident(
+        transaction,
+        organizationId,
+        existing.id,
+        [eventId],
+        timestamp,
+        failure.severity,
+      );
       return { id: existing.id, lastSeenAt };
     }
 
@@ -347,32 +351,19 @@ export class EventsService {
       return null;
     }
 
-    const incident = await transaction.incident.create({
-      data: {
-        organizationId,
-        integrationId,
-        title: failure.title,
-        description: failure.description,
-        category: failure.category,
-        severity: failure.severity,
-        status: IncidentStatus.OPEN,
-        environment,
-        groupKey: failure.groupKey,
-        firstSeenAt: first.timestamp,
-        lastSeenAt: last.timestamp,
-      },
-      select: { id: true, lastSeenAt: true },
+    const id = await createOrReopenIncident(transaction, {
+      organizationId,
+      integrationId,
+      environment,
+      groupKey: failure.groupKey,
+      title: failure.title,
+      description: failure.description,
+      category: failure.category,
+      severity: failure.severity,
+      firstSeenAt: first.timestamp,
+      lastSeenAt: last.timestamp,
+      eventIds: recent.map((event) => event.eventId),
     });
-    await transaction.incidentStatusHistory.create({
-      data: { organizationId, incidentId: incident.id, toStatus: IncidentStatus.OPEN },
-    });
-    await transaction.incidentEvent.createMany({
-      data: recent.map((event) => ({
-        organizationId,
-        incidentId: incident.id,
-        eventId: event.eventId,
-      })),
-    });
-    return incident;
+    return { id, lastSeenAt: last.timestamp };
   }
 }

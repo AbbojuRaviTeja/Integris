@@ -119,6 +119,18 @@ export class NamedOperationRulesDto extends OperationRulesDto {
 }
 
 export class DetectionSettingsDto extends OperationRulesDto {
+  @ApiPropertyOptional({ enum: ["low", "normal", "critical"] })
+  @IsOptional()
+  @IsIn(["low", "normal", "critical"])
+  importance?: "low" | "normal" | "critical";
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 1000, example: 3 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  recoverySuccesses?: number;
+
   @ApiPropertyOptional({ enum: allowedWindowMinutes })
   @IsOptional()
   @IsIn(allowedWindowMinutes)

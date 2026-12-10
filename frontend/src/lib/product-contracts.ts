@@ -5,7 +5,17 @@ export const providerSchema = z.object({ name: z.string(), category: z.string() 
 export const environmentCodeSchema = z.enum(["DEVELOPMENT", "STAGING", "PRODUCTION"]);
 export const organizationRoleSchema = z.enum(["OWNER", "ADMIN", "DEVELOPER", "VIEWER"]);
 export const integrationStatusSchema = z.enum(["HEALTHY", "DEGRADED", "FAILING", "DISABLED"]);
-export const incidentStatusSchema = z.enum(["OPEN", "ACKNOWLEDGED", "MONITORING", "RESOLVED"]);
+export const incidentStatusSchema = z.enum(["DETECTED", "INVESTIGATING", "IDENTIFIED", "RESOLVED", "REOPENED"]);
+
+export type IncidentStage = z.infer<typeof incidentStatusSchema>;
+
+export const incidentStageLabels = {
+  DETECTED: "Detected",
+  INVESTIGATING: "Investigating",
+  IDENTIFIED: "Identified",
+  RESOLVED: "Resolved",
+  REOPENED: "Reopened",
+} as const;
 export const incidentSeveritySchema = z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]);
 
 export const integrationEndpointSchema = z.object({
@@ -70,6 +80,16 @@ export const incidentSchema = z.object({
 
 export const incidentDetailSchema = incidentSchema.extend({
   groupKey: z.string(),
+  summary: z.object({
+    endpoints: z.array(
+      z.object({ operation: z.string(), endpoint: z.string().nullable(), count: z.number() }),
+    ),
+    results: z.array(z.object({ result: z.string(), count: z.number() })),
+    related: z.array(
+      z.object({ id: z.string().uuid(), title: z.string(), status: incidentStatusSchema }),
+    ),
+    recovery: z.object({ successesSince: z.number(), needed: z.number() }),
+  }),
   events: z.array(
     z.object({
       id: z.string().uuid(),
@@ -156,6 +176,7 @@ export const failedBatchSchema = z.object({
 
 // Loose, so settings this app does not show survive being saved again.
 export const detectionSettingsSchema = z.looseObject({
+  importance: z.enum(["low", "normal", "critical"]).optional(),
   anomaly: z
     .object({
       periodMinutes: z.number(),

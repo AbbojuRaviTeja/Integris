@@ -61,8 +61,8 @@ test("creates and rotates a key, then works an incident from its events", async 
   // A click that lands while the development server is still compiling is lost.
   await page.waitForLoadState("networkidle");
 
-  await page.getByRole("button", { name: "Acknowledge" }).click();
-  await expect(page.getByText("Status changed to Acknowledged")).toBeVisible();
+  await page.getByRole("button", { name: "Start investigating" }).click();
+  await expect(page.getByText("Status changed to Investigating")).toBeVisible();
   await page.getByRole("button", { name: "Resolve incident" }).click();
   await expect(page.getByRole("button", { name: "Reopen incident" })).toBeVisible();
 });

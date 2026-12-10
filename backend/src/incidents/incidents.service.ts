@@ -1,9 +1,17 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { IncidentSeverity, IncidentStatus, IntegrationStatus } from "../generated/prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../database/prisma.service";
 import { requireRoles, workspaceWriters } from "../common/authorization";
+import { rulesFor, type DetectionSettings } from "../detection/rules";
 import type { IncidentListQueryDto, UpdateIncidentStatusDto } from "./incidents.dto";
+import { summarize } from "./incident-summary";
+import { allowedTransitions } from "./lifecycle";
 
 @Injectable()
 export class IncidentsService {
@@ -58,7 +66,11 @@ export class IncidentsService {
       if (!incident) {
         throw new NotFoundException("Incident not found.");
       }
-      return incident;
+      const saved = await transaction.detectionSettings.findUnique({
+        where: { integrationId: incident.integrationId },
+      });
+      const { recoverySuccesses } = rulesFor(saved?.settings as DetectionSettings | undefined, "");
+      return { ...incident, summary: await summarize(transaction, incident, recoverySuccesses) };
     });
   }
 
@@ -67,7 +79,13 @@ export class IncidentsService {
     return this.prisma.withOrganization(auth.organizationId, async (transaction) => {
       const incident = await transaction.incident.findUnique({
         where: { id: incidentId },
-        select: { id: true, integrationId: true, status: true, severity: true },
+        select: {
+          id: true,
+          integrationId: true,
+          environment: true,
+          groupKey: true,
+          status: true,
+        },
       });
       if (!incident) {
         throw new NotFoundException("Incident not found.");
@@ -75,18 +93,23 @@ export class IncidentsService {
       if (incident.status === input.status) {
         throw new BadRequestException("Incident is already in that status.");
       }
-      if (incident.status === IncidentStatus.RESOLVED && input.status !== IncidentStatus.OPEN) {
-        throw new BadRequestException("Resolved incidents can only be reopened as open.");
-      }
-      if (
-        incident.status !== IncidentStatus.RESOLVED &&
-        input.status === IncidentStatus.OPEN &&
-        incident.status !== IncidentStatus.ACKNOWLEDGED &&
-        incident.status !== IncidentStatus.MONITORING
-      ) {
+      if (!allowedTransitions[incident.status].includes(input.status)) {
         throw new BadRequestException(
-          "This incident cannot transition to open from its current status.",
+          `An incident that is ${incident.status.toLowerCase()} cannot become ${input.status.toLowerCase()}.`,
         );
+      }
+      if (incident.status === IncidentStatus.RESOLVED) {
+        const newer = await transaction.incident.count({
+          where: {
+            integrationId: incident.integrationId,
+            environment: incident.environment,
+            groupKey: incident.groupKey,
+            status: { not: IncidentStatus.RESOLVED },
+          },
+        });
+        if (newer) {
+          throw new ConflictException("A newer incident for this problem is already open.");
+        }
       }
 
       const updated = await transaction.incident.update({

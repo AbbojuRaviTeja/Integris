@@ -45,6 +45,7 @@ function DetectionForm({
   const [minCalls, setMinCalls] = useState(text(saved.errorRate?.minCalls) || "20");
 
   const [unusual, setUnusual] = useState(Boolean(saved.anomaly));
+  const [importance, setImportance] = useState(saved.importance ?? "normal");
 
   const save = useMutation({
     mutationFn: () => {
@@ -62,6 +63,7 @@ function DetectionForm({
       const slowMs = number(slow);
       return saveDetectionSettings(integrationId, {
         ...others,
+        importance,
         ...(unusual
           ? {
               anomaly: anomaly ?? {
@@ -128,6 +130,18 @@ function DetectionForm({
         </select>
       </div>
       {field("min-calls", "Only with at least this many calls", minCalls, setMinCalls, "20")}
+      <div className="form-field">
+        <label htmlFor="importance">How important is this integration?</label>
+        <select
+          id="importance"
+          onChange={(event) => setImportance(event.target.value as typeof importance)}
+          value={importance}
+        >
+          <option value="low">Low: incidents are less serious</option>
+          <option value="normal">Normal</option>
+          <option value="critical">Critical: incidents are more serious</option>
+        </select>
+      </div>
       <label className="checkbox-label form-field-wide">
         <input
           checked={unusual}

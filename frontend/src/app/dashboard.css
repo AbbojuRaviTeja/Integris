@@ -1222,14 +1222,14 @@ a.nav-link:hover {
   white-space: nowrap;
 }
 
-.incident-status-investigating,
-.incident-status-open {
+.incident-status-detected,
+.incident-status-reopened {
   background: #fff6e8;
   color: #a56f1d;
 }
 
-.incident-status-monitoring,
-.incident-status-acknowledged {
+.incident-status-investigating,
+.incident-status-identified {
   background: #edf4fb;
   color: #5e7ea4;
 }

@@ -63,10 +63,11 @@ enum IncidentSeverity {
 }
 
 enum IncidentStatus {
-  OPEN
-  ACKNOWLEDGED
-  MONITORING
+  DETECTED
+  INVESTIGATING
+  IDENTIFIED
   RESOLVED
+  REOPENED
 
   @@map("incident_status")
 }
@@ -335,7 +336,7 @@ model Incident {
   description    String?
   category       IncidentCategory
   severity       IncidentSeverity
-  status         IncidentStatus          @default(OPEN)
+  status         IncidentStatus          @default(DETECTED)
   environment    Environment
   groupKey       String                  @map("group_key")
   firstSeenAt    DateTime                @default(now()) @map("first_seen_at") @db.Timestamptz(3)

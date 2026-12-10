@@ -2,7 +2,7 @@
 
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
-import type { IntegrationStatus, IncidentStatus } from "@/lib/demo-data";
+import type { IntegrationStatus } from "@/lib/demo-data";
 
 export function PageHeader({
   eyebrow,
@@ -74,7 +74,7 @@ export function StatusBadge({
 export function IncidentStatusBadge({
   status,
 }: {
-  status: IncidentStatus | "Open" | "Acknowledged" | "Investigating";
+  status: "Detected" | "Investigating" | "Identified" | "Resolved" | "Reopened";
 }) {
   const className = `incident-status-${status.toLowerCase()}`;
   return <span className={`incident-status ${className}`}>{status}</span>;

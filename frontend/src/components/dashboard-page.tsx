@@ -1,5 +1,6 @@
 "use client";
 
+import { incidentStageLabels } from "@/lib/product-contracts";
 import {
   Activity,
   AlertCircle,
@@ -68,16 +69,7 @@ function integrationStatusLabel(status: DashboardSummary["integrations"][number]
 }
 
 function incidentStatusLabel(status: DashboardSummary["incidents"][number]["status"]) {
-  switch (status) {
-    case "OPEN":
-      return "Open";
-    case "ACKNOWLEDGED":
-      return "Acknowledged";
-    case "MONITORING":
-      return "Monitoring";
-    case "RESOLVED":
-      return "Resolved";
-  }
+  return incidentStageLabels[status];
 }
 
 function incidentSeverityLabel(severity: DashboardSummary["incidents"][number]["severity"]) {

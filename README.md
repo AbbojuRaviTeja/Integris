@@ -10,6 +10,7 @@ Integris is an API integration failure intelligence platform that monitors third
 - [Deployment](docs/deployment.md): run it on a server with Docker
 - [Event ingestion](docs/system-design/event-ingestion.md): the event format and how it is versioned
 - [Failure detection](docs/system-design/failure-detection.md): the rules and how to set your own limits
+- [Incident correlation](docs/system-design/incident-correlation.md): how failures become one incident, and its stages
 - [Anomaly detection](docs/system-design/anomaly-detection.md): noticing what is unusual for you
 - [Schema detection](docs/system-design/schema-detection.md): how changed API responses are noticed
 - [Failure recovery](docs/system-design/failure-recovery.md): retries, failed events and what happens under load
@@ -34,7 +35,7 @@ The Next.js frontend includes public pages, backend-backed registration/sign-in,
 
 Provider polling is not performed. Applications send telemetry to `POST /v1/events/ingest` using an API key with the `events:write` scope, either directly or with the [Node.js SDK](packages/sdk-node/README.md). The API queues events in Redis and the [worker](worker/README.md) processes them, deduplicating organization event IDs and deterministically grouping failures into incidents. Each API key is limited to `INGEST_RATE_LIMIT_PER_MINUTE` events (default 6000).
 
-An incident opens when failures of one kind on one endpoint reach a threshold within five minutes: 3 for timeouts, server errors, connection, DNS and TLS errors, and 5 for everything else, including authentication and permission errors. It resolves by itself after ten minutes without failures, once a call to that endpoint has succeeded. These are the defaults; each integration can [set its own](docs/system-design/failure-detection.md). The rules are in [failure-rules.ts](backend/src/events/failure-rules.ts).
+An incident opens when failures of one kind on one endpoint reach a threshold within five minutes: 3 for timeouts, server errors, connection, DNS and TLS errors, and 5 for everything else, including authentication and permission errors. It resolves by itself after ten minutes without failures, once three calls to that endpoint have succeeded. These are the defaults; each integration can [set its own](docs/system-design/failure-detection.md). The rules are in [failure-rules.ts](backend/src/events/failure-rules.ts).
 
 Five wrong passwords for one email from one address within 15 minutes pause sign-in for 15 minutes (20 across all addresses). This needs Redis. Users can turn on two-step verification (an authenticator app code at sign-in, with recovery codes) from their profile. Invitation links are emailed when `SMTP_URL` is set (see `.env.example`); without it, copy the link from the workspace settings. Authentication credentials are sent to the backend; the frontend keeps the access and refresh tokens only in HttpOnly cookies and renews an expired session automatically.
 

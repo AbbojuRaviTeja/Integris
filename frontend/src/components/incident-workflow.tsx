@@ -4,15 +4,11 @@ import { ArrowLeft, ArrowUpRight, CheckCircle2, Clock3, RotateCcw } from "lucide
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchIncident, updateIncidentStatus } from "@/lib/product-api";
-import type { IncidentDetail } from "@/lib/product-contracts";
+import { incidentStageLabels, type IncidentDetail, type IncidentStage } from "@/lib/product-contracts";
+import type { ReactNode } from "react";
 import { EmptyState, IncidentStatusBadge, Notice, PageHeader, SeverityBadge } from "@/components/ui";
 
-const statusLabels = {
-  OPEN: "Open",
-  ACKNOWLEDGED: "Acknowledged",
-  MONITORING: "Monitoring",
-  RESOLVED: "Resolved",
-} as const;
+const statusLabels = incidentStageLabels;
 const severityLabels = { LOW: "Low", MEDIUM: "Medium", HIGH: "High", CRITICAL: "Critical" } as const;
 
 function formatTime(value: string) {
@@ -27,35 +23,27 @@ function formatTime(value: string) {
 
 function IncidentActions({ incident, onUpdate, pending }: {
   incident: IncidentDetail;
-  onUpdate: (status: "OPEN" | "ACKNOWLEDGED" | "MONITORING" | "RESOLVED") => void;
+  onUpdate: (status: IncidentStage) => void;
   pending: boolean;
 }) {
+  const { status } = incident;
+  const button = (to: IncidentStage, label: string, icon: ReactNode, primary = false) => (
+    <button className={`button ${primary ? "button-primary" : "button-secondary"}`} disabled={pending} onClick={() => onUpdate(to)} type="button">
+      {icon} {label}
+    </button>
+  );
+  if (status === "RESOLVED") {
+    return (
+      <div className="detail-heading-actions incident-actions">
+        {button("REOPENED", "Reopen incident", <RotateCcw size={14} />)}
+      </div>
+    );
+  }
   return (
     <div className="detail-heading-actions incident-actions">
-      {incident.status === "OPEN" ? (
-        <button className="button button-secondary" disabled={pending} onClick={() => onUpdate("ACKNOWLEDGED")} type="button">
-          <CheckCircle2 size={14} /> Acknowledge
-        </button>
-      ) : null}
-      {incident.status === "ACKNOWLEDGED" ? (
-        <button className="button button-secondary" disabled={pending} onClick={() => onUpdate("MONITORING")} type="button">
-          <Clock3 size={14} /> Move to monitoring
-        </button>
-      ) : null}
-      {incident.status === "MONITORING" ? (
-        <button className="button button-secondary" disabled={pending} onClick={() => onUpdate("ACKNOWLEDGED")} type="button">
-          <RotateCcw size={14} /> Resume investigation
-        </button>
-      ) : null}
-      {incident.status !== "RESOLVED" ? (
-        <button className="button button-primary" disabled={pending} onClick={() => onUpdate("RESOLVED")} type="button">
-          <CheckCircle2 size={14} /> Resolve incident
-        </button>
-      ) : (
-        <button className="button button-secondary" disabled={pending} onClick={() => onUpdate("OPEN")} type="button">
-          <RotateCcw size={14} /> Reopen incident
-        </button>
-      )}
+      {status !== "INVESTIGATING" ? button("INVESTIGATING", "Start investigating", <Clock3 size={14} />) : null}
+      {status !== "IDENTIFIED" ? button("IDENTIFIED", "Cause identified", <CheckCircle2 size={14} />) : null}
+      {button("RESOLVED", "Resolve incident", <CheckCircle2 size={14} />, true)}
     </div>
   );
 }
@@ -67,7 +55,7 @@ export function IncidentDetailsPage({ incidentId }: { incidentId: string }) {
     queryFn: () => fetchIncident(incidentId),
   });
   const updateStatus = useMutation({
-    mutationFn: (status: "OPEN" | "ACKNOWLEDGED" | "MONITORING" | "RESOLVED") =>
+    mutationFn: (status: IncidentStage) =>
       updateIncidentStatus(incidentId, status),
     onSuccess: async () => {
       await Promise.all([
@@ -138,6 +126,37 @@ export function IncidentDetailsPage({ incidentId }: { incidentId: string }) {
               ))}
             </ol>
           ) : <p className="form-footnote">No lifecycle changes have been recorded.</p>}
+        </section>
+        <section className="detail-card">
+          <h2>What happened</h2>
+          <dl className="detail-list">
+            {incident.summary.results.map((item) => (
+              <div key={item.result}><dt>{item.result}</dt><dd>{item.count} {item.count === 1 ? "event" : "events"}</dd></div>
+            ))}
+          </dl>
+          <h2>Affected operations</h2>
+          <dl className="detail-list">
+            {incident.summary.endpoints.map((item) => (
+              <div key={`${item.operation} ${item.endpoint}`}><dt>{item.operation}{item.endpoint ? ` · ${item.endpoint}` : ""}</dt><dd>{item.count}</dd></div>
+            ))}
+          </dl>
+          {incident.status !== "RESOLVED" ? (
+            <p className="form-footnote">
+              {incident.summary.recovery.successesSince} of {incident.summary.recovery.needed} successful calls needed to resolve by itself have arrived since the last failure.
+            </p>
+          ) : null}
+        </section>
+        <section className="detail-card">
+          <h2>Happening around the same time</h2>
+          {incident.summary.related.length ? (
+            <div className="related-list">
+              {incident.summary.related.map((other) => (
+                <Link className="related-row" href={`/incidents/${other.id}`} key={other.id}>
+                  <span>{other.title}</span><span>{statusLabels[other.status]}</span><ArrowUpRight size={14} />
+                </Link>
+              ))}
+            </div>
+          ) : <p className="form-footnote">No other incidents on this integration.</p>}
         </section>
         <section className="detail-card detail-card-wide">
           <div className="section-heading"><div><h2>Related event samples</h2><p>Recent telemetry events in this incident.</p></div><span className="code-chip">{incident.events.length} shown</span></div>

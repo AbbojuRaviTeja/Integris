@@ -19,6 +19,7 @@ import {
   schemaHistoryEntrySchema,
   type ApiKeyRecord,
   type DetectionSettings,
+  type IncidentStage,
   type IncidentDetail,
   type IncidentRecord,
   type IntegrationRecord,
@@ -149,7 +150,7 @@ export async function fetchIncident(id: string): Promise<IncidentDetail> {
 
 export async function updateIncidentStatus(
   id: string,
-  status: "OPEN" | "ACKNOWLEDGED" | "MONITORING" | "RESOLVED",
+  status: IncidentStage,
 ) {
   return requestProduct(`incidents/${id}`, {
     method: "PATCH",

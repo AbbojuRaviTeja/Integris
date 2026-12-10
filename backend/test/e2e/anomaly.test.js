@@ -72,7 +72,7 @@ describe("anomaly detection", () => {
     await send(history);
     await send(period("charge", 2, 12, 6));
 
-    const incident = await waitForIncident("charge — unusual number of errors", "OPEN");
+    const incident = await waitForIncident("charge — unusual number of errors", "DETECTED");
     assert.equal(incident.category, "ANOMALY");
     assert.equal(incident.severity, "CRITICAL");
 

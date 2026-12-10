@@ -6,6 +6,8 @@ import {
   IntegrationStatus,
   Prisma,
 } from "../generated/prisma/client";
+import { rulesFor, type DetectionSettings } from "../detection/rules";
+import { higher, reopenWindowMs, severityFor } from "../incidents/lifecycle";
 import { recoveryQuietMs, targetKey } from "./failure-rules";
 
 /** Serialises changes to one failure group across concurrent workers. */
@@ -34,11 +36,9 @@ export type IncidentSignal = {
   timestamp: Date;
 };
 
-const severityOrder: IncidentSeverity[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
-
 /**
- * For problems found by looking at many calls: adds to the open incident of this group, or
- * opens one. Returns its ID.
+ * For problems found by looking at many calls: adds to the unresolved incident of this
+ * group, or opens one. Returns its ID.
  */
 export async function openOrTouchIncident(
   transaction: Prisma.TransactionClient,
@@ -54,51 +54,155 @@ export async function openOrTouchIncident(
       groupKey,
       status: { not: IncidentStatus.RESOLVED },
     },
-    select: { id: true, severity: true, lastSeenAt: true },
+    select: { id: true },
   });
-  let id = open?.id;
-  if (open) {
-    const worse = severityOrder.indexOf(signal.severity) > severityOrder.indexOf(open.severity);
+  if (!open) {
+    return createOrReopenIncident(transaction, {
+      ...signal,
+      firstSeenAt: timestamp,
+      lastSeenAt: timestamp,
+      eventIds: [eventId],
+    });
+  }
+  await transaction.incident.update({
+    where: { id: open.id },
+    data: { description: signal.description },
+  });
+  await addToIncident(transaction, organizationId, open.id, [eventId], timestamp, signal.severity);
+  return open.id;
+}
+
+/**
+ * Opens an incident, or reopens the last one of this group if it was resolved only
+ * recently. The caller must hold the group's lock.
+ */
+export async function createOrReopenIncident(
+  transaction: Prisma.TransactionClient,
+  incident: Omit<IncidentSignal, "eventId" | "timestamp"> & {
+    firstSeenAt: Date;
+    lastSeenAt: Date;
+    eventIds: string[];
+  },
+): Promise<string> {
+  const { organizationId, integrationId, environment, groupKey } = incident;
+  const previous = await transaction.incident.findFirst({
+    where: {
+      organizationId,
+      integrationId,
+      environment,
+      groupKey,
+      status: IncidentStatus.RESOLVED,
+      resolvedAt: { gte: new Date(incident.firstSeenAt.getTime() - reopenWindowMs) },
+    },
+    orderBy: { resolvedAt: "desc" },
+    select: { id: true },
+  });
+  let id: string;
+  if (previous) {
+    id = previous.id;
     await transaction.incident.update({
-      where: { id: open.id },
+      where: { id },
       data: {
-        lastSeenAt: timestamp > open.lastSeenAt ? timestamp : open.lastSeenAt,
-        description: signal.description,
-        severity: worse ? signal.severity : open.severity,
+        status: IncidentStatus.REOPENED,
+        resolvedAt: null,
+        description: incident.description,
       },
     });
   } else {
-    const incident = await transaction.incident.create({
+    const created = await transaction.incident.create({
       data: {
         organizationId,
         integrationId,
         environment,
         groupKey,
-        category: signal.category,
-        severity: signal.severity,
-        title: signal.title,
-        description: signal.description,
-        status: IncidentStatus.OPEN,
-        firstSeenAt: timestamp,
-        lastSeenAt: timestamp,
+        category: incident.category,
+        severity: incident.severity,
+        title: incident.title,
+        description: incident.description,
+        status: IncidentStatus.DETECTED,
+        firstSeenAt: incident.firstSeenAt,
+        lastSeenAt: incident.lastSeenAt,
       },
       select: { id: true },
     });
-    id = incident.id;
-    await transaction.incidentStatusHistory.create({
-      data: { organizationId, incidentId: id, toStatus: IncidentStatus.OPEN },
-    });
+    id = created.id;
   }
+  await transaction.incidentStatusHistory.create({
+    data: {
+      organizationId,
+      incidentId: id,
+      ...(previous ? { fromStatus: IncidentStatus.RESOLVED } : {}),
+      toStatus: previous ? IncidentStatus.REOPENED : IncidentStatus.DETECTED,
+    },
+  });
+  await addToIncident(
+    transaction,
+    organizationId,
+    id,
+    incident.eventIds,
+    incident.lastSeenAt,
+    incident.severity,
+  );
+  return id;
+}
+
+/** Attaches events to an incident and raises its severity if its impact has grown. */
+export async function addToIncident(
+  transaction: Prisma.TransactionClient,
+  organizationId: string,
+  incidentId: string,
+  eventIds: string[],
+  seenAt: Date,
+  baseSeverity: IncidentSeverity,
+): Promise<{ lastSeenAt: Date }> {
   await transaction.incidentEvent.createMany({
-    data: [{ organizationId, incidentId: id!, eventId }],
+    data: eventIds.map((eventId) => ({ organizationId, incidentId, eventId })),
     skipDuplicates: true,
   });
-  return id!;
+  const incident = await transaction.incident.findUniqueOrThrow({
+    where: { id: incidentId },
+    select: {
+      integrationId: true,
+      environment: true,
+      category: true,
+      severity: true,
+      firstSeenAt: true,
+      lastSeenAt: true,
+      _count: { select: { events: true } },
+      integration: { select: { detectionSettings: { select: { settings: true } } } },
+    },
+  });
+  const lastSeenAt = seenAt > incident.lastSeenAt ? seenAt : incident.lastSeenAt;
+  const settings = incident.integration.detectionSettings?.settings as
+    | DetectionSettings
+    | undefined;
+  const alike = await transaction.incident.findMany({
+    where: {
+      integrationId: incident.integrationId,
+      environment: incident.environment,
+      category: incident.category,
+      status: { not: IncidentStatus.RESOLVED },
+    },
+    select: { title: true },
+  });
+  const impact = severityFor(baseSeverity, {
+    importance: settings?.importance ?? "normal",
+    events: incident._count.events,
+    minutes: (lastSeenAt.getTime() - incident.firstSeenAt.getTime()) / 60_000,
+    // Titles start with the operation's name.
+    operationsAffected: new Set(alike.map((item) => item.title.split(" — ")[0])).size,
+  });
+  await transaction.incident.update({
+    where: { id: incidentId },
+    // Severity only goes up by itself; a person decides when it has passed.
+    data: { lastSeenAt, severity: higher(incident.severity, impact) },
+  });
+  return { lastSeenAt };
 }
 
 /**
  * Resolves incidents that have been quiet long enough and whose endpoint has succeeded
- * since the last failure. Returns the IDs it resolved.
+ * several times since the last failure. Returns the IDs it resolved.
  */
 export async function resolveRecoveredIncidents(
   transaction: Prisma.TransactionClient,
@@ -118,6 +222,9 @@ export async function resolveRecoveredIncidents(
     select: { id: true, environment: true, groupKey: true },
     orderBy: { id: "asc" },
   });
+
+  const saved = await transaction.detectionSettings.findUnique({ where: { integrationId } });
+  const { recoverySuccesses } = rulesFor(saved?.settings as DetectionSettings | undefined, "");
 
   const resolved: string[] = [];
   for (const candidate of candidates) {
@@ -150,7 +257,8 @@ export async function resolveRecoveredIncidents(
     ) {
       continue;
     }
-    const success = await transaction.apiEvent.findFirst({
+    // One success can be luck.
+    const successes = await transaction.apiEvent.count({
       where: {
         integrationId,
         targetKey: targetKey(
@@ -163,9 +271,9 @@ export async function resolveRecoveredIncidents(
         statusCode: { gte: 200, lt: 400 },
         timestamp: { gt: incident.lastSeenAt },
       },
-      select: { id: true },
+      take: recoverySuccesses,
     });
-    if (!success) {
+    if (successes < recoverySuccesses) {
       continue;
     }
     await transaction.incident.update({

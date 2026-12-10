@@ -72,7 +72,7 @@ Failures are grouped by integration, environment, kind of failure, operation and
 | Timeout, server error (5xx), connection, DNS, TLS | 3 |
 | Authentication (401), permission (403), rate limit (429), slow response (3 s or more), other | 5 |
 
-An incident resolves by itself after 10 minutes without a new failure, once a call to the same endpoint has succeeded. The rules are in [failure-rules.ts](../../backend/src/events/failure-rules.ts).
+An incident resolves by itself after 10 minutes without a new failure, once three calls to the same endpoint have succeeded (see [incident correlation](../system-design/incident-correlation.md)). The rules are in [failure-rules.ts](../../backend/src/events/failure-rules.ts).
 
 ## Security
 

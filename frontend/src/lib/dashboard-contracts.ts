@@ -53,7 +53,7 @@ export const dashboardSummarySchema = z.object({
       description: z.string().nullable(),
       category: z.string(),
       severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]),
-      status: z.enum(["OPEN", "ACKNOWLEDGED", "MONITORING", "RESOLVED"]),
+      status: z.enum(["DETECTED", "INVESTIGATING", "IDENTIFIED", "RESOLVED", "REOPENED"]),
       environment: dashboardEnvironmentSchema,
       firstSeenAt: z.string().datetime(),
       lastSeenAt: z.string().datetime(),

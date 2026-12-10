@@ -52,7 +52,7 @@ describe("incident detection", () => {
 
     await send([event("pay", timeout)]);
     const [incident] = await incidentsFor("pay");
-    assert.equal(incident?.status, "OPEN");
+    assert.equal(incident?.status, "DETECTED");
     assert.equal(incident._count.events, 3);
   });
 
@@ -78,16 +78,79 @@ describe("incident detection", () => {
     assert.equal((await incidentsFor("environments")).length, 0);
   });
 
-  it("resolves a quiet incident only after a successful call", async () => {
+  it("resolves a quiet incident only after several successful calls", async () => {
     const oldFailures = (operation) =>
       [16, 15.5, 15].map((m) => event(operation, { statusCode: 500, timestamp: ago(m) }));
     await send(oldFailures("recovers"));
     await send(oldFailures("stays-down"));
-    assert.equal((await incidentsFor("recovers"))[0]?.status, "OPEN");
+    assert.equal((await incidentsFor("recovers"))[0]?.status, "DETECTED");
 
-    await send([event("recovers", { statusCode: 200, timestamp: ago(1) })]);
+    const success = (minutes) => event("recovers", { statusCode: 200, timestamp: ago(minutes) });
+    await send([success(3)]);
+    assert.equal((await incidentsFor("recovers"))[0].status, "DETECTED", "one is not enough");
+    await send([success(2), success(1)]);
     assert.equal((await incidentsFor("recovers"))[0].status, "RESOLVED");
-    assert.equal((await incidentsFor("stays-down"))[0].status, "OPEN");
+    assert.equal((await incidentsFor("stays-down"))[0].status, "DETECTED");
+  });
+
+  it("reopens an incident when the problem comes straight back", async () => {
+    await send([1, 2, 3].map(() => event("flapping", timeout)));
+    const [incident] = await incidentsFor("flapping");
+    const resolved = await call("PATCH", `/incidents/${incident.id}`, {
+      token: workspace.token,
+      body: { status: "RESOLVED" },
+    });
+    assert.equal(resolved.status, 200, JSON.stringify(resolved.body));
+
+    await send([1, 2, 3].map(() => event("flapping", timeout)));
+    const [again, ...others] = await incidentsFor("flapping");
+    assert.equal(others.length, 0);
+    assert.equal(again.id, incident.id);
+    assert.equal(again.status, "REOPENED");
+    assert.equal(again._count.events, 6);
+  });
+
+  it("creates one incident when many batches arrive at once", async () => {
+    const batches = Array.from({ length: 10 }, () =>
+      call("POST", "/events/ingest", {
+        token: workspace.apiKey,
+        body: { events: [1, 2, 3].map(() => event("stampede", timeout)) },
+      }),
+    );
+    for (const result of await Promise.all(batches)) assert.equal(result.status, 202);
+    await queue.drain();
+
+    const found = await incidentsFor("stampede");
+    assert.equal(found.length, 1);
+    assert.equal(found[0]._count.events, 30);
+  });
+
+  it("only moves between stages that make sense", async () => {
+    await send([1, 2, 3].map(() => event("stages", timeout)));
+    const [incident] = await incidentsFor("stages");
+    const move = (status) =>
+      call("PATCH", `/incidents/${incident.id}`, { token: workspace.token, body: { status } });
+
+    assert.equal((await move("REOPENED")).status, 400);
+    assert.equal((await move("INVESTIGATING")).status, 200);
+    assert.equal((await move("IDENTIFIED")).status, 200);
+    assert.equal((await move("DETECTED")).status, 400);
+    assert.equal((await move("RESOLVED")).status, 200);
+    assert.equal((await move("INVESTIGATING")).status, 400);
+    assert.equal((await move("REOPENED")).status, 200);
+  });
+
+  it("summarizes everything that happened in an incident", async () => {
+    await send([500, 502, 502].map((statusCode) => event("summary", { statusCode })));
+    const [incident] = await incidentsFor("summary");
+    const detail = await call("GET", `/incidents/${incident.id}`, { token: workspace.token });
+
+    assert.deepEqual(detail.body.summary.results, [
+      { result: "HTTP 502", count: 2 },
+      { result: "HTTP 500", count: 1 },
+    ]);
+    assert.equal(detail.body.summary.endpoints[0].operation, "summary");
+    assert.deepEqual(detail.body.summary.recovery, { successesSince: 0, needed: 3 });
   });
 
   it("stores a resent event only once", async () => {

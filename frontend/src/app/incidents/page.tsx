@@ -13,17 +13,12 @@ import {
   SeverityBadge,
 } from "@/components/ui";
 import { fetchIncidents } from "@/lib/product-api";
-import type { IncidentRecord } from "@/lib/product-contracts";
+import { incidentStageLabels, type IncidentRecord } from "@/lib/product-contracts";
 
-const statuses = ["All", "OPEN", "ACKNOWLEDGED", "MONITORING", "RESOLVED"] as const;
+const statuses = ["All", "DETECTED", "INVESTIGATING", "IDENTIFIED", "RESOLVED", "REOPENED"] as const;
 const pageSize = 10;
 
-const statusLabels = {
-  OPEN: "Open",
-  ACKNOWLEDGED: "Acknowledged",
-  MONITORING: "Monitoring",
-  RESOLVED: "Resolved",
-} as const;
+const statusLabels = incidentStageLabels;
 
 const severityLabels = {
   LOW: "Low",
