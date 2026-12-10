@@ -110,6 +110,12 @@ describe("incident detection", () => {
     assert.equal(again._count.events, 6);
   });
 
+  it("counts an event repeated inside one batch only once", async () => {
+    const same = event("repeated", timeout);
+    await send([same, same, same]);
+    assert.equal((await incidentsFor("repeated")).length, 0);
+  });
+
   it("creates one incident when many batches arrive at once", async () => {
     const batches = Array.from({ length: 10 }, () =>
       call("POST", "/events/ingest", {

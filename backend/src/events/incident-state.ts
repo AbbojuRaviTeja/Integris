@@ -320,8 +320,10 @@ export async function refreshIntegrationStatus(
         ? IntegrationStatus.HEALTHY
         : undefined;
   if (status) {
-    await transaction.integration.update({
-      where: { id: integrationId },
+    // Written only when it changes: every batch of a busy integration would otherwise
+    // wait its turn to update the same row.
+    await transaction.integration.updateMany({
+      where: { id: integrationId, status: { not: status } },
       data: { status, updatedAt: new Date() },
     });
   }

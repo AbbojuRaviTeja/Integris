@@ -23,6 +23,7 @@ import {
   refreshIntegrationStatus,
   resolveRecoveredIncidents,
 } from "./incident-state";
+import { higher } from "../incidents/lifecycle";
 import { normalizeEvent } from "./normalize-event";
 
 type RecordedFailure = {
@@ -94,7 +95,7 @@ export class EventsService {
           await lockIncidents(transaction, apiKey.organizationId, id);
         }
 
-        for (const { event, timestamp } of events) {
+        const prepared = events.map(({ event, timestamp }) => {
           const integration = integrationById.get(event.integrationId);
           if (!integration) {
             throw new BadRequestException("Integration not found.");
@@ -118,28 +119,37 @@ export class EventsService {
             failure,
             receivedAt,
           });
-          const { tenantId, ...fields } = canonical;
-          // ON CONFLICT DO NOTHING: a failed INSERT would abort the whole PostgreSQL
-          // transaction, so duplicates must not raise.
-          const inserted = await transaction.apiEvent.createMany({
-            data: [
-              {
-                ...fields,
-                organizationId: tenantId,
-                targetKey: target,
-                failureGroupKey: failure?.groupKey ?? null,
-              },
-            ],
-            skipDuplicates: true,
-          });
-          if (inserted.count === 0) {
+          return { event, timestamp, integration, rules, failure, target, canonical };
+        });
+
+        // One statement for the whole batch. ON CONFLICT DO NOTHING, because a failed
+        // INSERT would abort the whole PostgreSQL transaction; the IDs that come back are
+        // the events not seen before.
+        const inserted = await transaction.apiEvent.createManyAndReturn({
+          data: prepared.map(({ canonical: { tenantId, ...fields }, target, failure }) => ({
+            ...fields,
+            organizationId: tenantId,
+            targetKey: target,
+            failureGroupKey: failure?.groupKey ?? null,
+          })),
+          skipDuplicates: true,
+          select: { eventId: true },
+        });
+        const unseen = new Set(inserted.map((row) => row.eventId));
+        // Failures of one kind, handled together: group key to its events, oldest first.
+        const failures = new Map<string, RecordedFailure[]>();
+
+        for (const item of prepared) {
+          const { event, timestamp, integration, rules, failure, target, canonical } = item;
+          // Deleting as we go also counts an ID repeated within the batch only once.
+          if (!unseen.delete(event.eventId)) {
             duplicates += 1;
             continue;
           }
           accepted += 1;
           if (analyticsEnabled()) {
             forAnalytics.push({
-              organizationId: tenantId,
+              organizationId: canonical.tenantId,
               event: toAnalyticsEvent(canonical),
             });
           }
@@ -161,7 +171,7 @@ export class EventsService {
             integrationId: integration.id,
             environment: event.environment,
             targetKey: target,
-            operation: fields.operation,
+            operation: canonical.operation,
             eventId: event.eventId,
             timestamp,
           });
@@ -172,8 +182,8 @@ export class EventsService {
               integrationId: integration.id,
               environment: event.environment,
               targetKey: target,
-              operation: fields.operation,
-              endpoint: fields.endpoint,
+              operation: canonical.operation,
+              endpoint: canonical.endpoint,
               eventId: event.eventId,
               timestamp,
               shape,
@@ -184,7 +194,9 @@ export class EventsService {
           if (!failure) {
             continue;
           }
-          const incident = await this.recordFailure(transaction, {
+          const key = `${integration.id}:${event.environment}:${failure.groupKey}`;
+          const group = failures.get(key) ?? [];
+          group.push({
             organizationId: apiKey.organizationId,
             integrationId: integration.id,
             environment: event.environment,
@@ -194,9 +206,14 @@ export class EventsService {
             windowMs: rules.windowMinutes * 60_000,
             required: rules.failuresToOpen ?? failureThresholds[failure.category],
           });
+          failures.set(key, group);
+        }
+
+        for (const group of failures.values()) {
+          const incident = await this.recordFailures(transaction, group);
           if (incident) {
             touchedIncidents.set(incident.id, {
-              integrationId: integration.id,
+              integrationId: group[0]!.integrationId,
               lastSeenAt: incident.lastSeenAt,
             });
           }
@@ -303,23 +320,27 @@ export class EventsService {
   }
 
   /**
-   * Adds a failure to its open incident, or opens one once enough failures have piled up.
-   * Returns null while the failure is still below the threshold.
+   * Adds a batch's failures of one kind to their open incident, or opens one once enough
+   * have piled up. Returns null while they are still below the threshold.
    */
-  private async recordFailure(
+  private async recordFailures(
     transaction: Prisma.TransactionClient,
-    {
-      organizationId,
-      integrationId,
-      environment,
-      eventId,
-      timestamp,
-      failure,
-      windowMs,
-      required,
-    }: RecordedFailure,
+    group: RecordedFailure[],
   ): Promise<{ id: string; lastSeenAt: Date } | null> {
+    const { organizationId, integrationId, environment, failure } = group[0]!;
     await lockIncidents(transaction, organizationId, integrationId);
+    const add = async (incidentId: string, items: RecordedFailure[]) => {
+      const { lastSeenAt } = await addToIncident(
+        transaction,
+        organizationId,
+        incidentId,
+        items.map((item) => item.eventId),
+        items[items.length - 1]!.timestamp,
+        items.map((item) => item.failure.severity).reduce(higher),
+      );
+      return { id: incidentId, lastSeenAt };
+    };
+
     const existing = await transaction.incident.findFirst({
       where: {
         organizationId,
@@ -330,18 +351,30 @@ export class EventsService {
       },
       select: { id: true },
     });
-    if (existing) {
-      const { lastSeenAt } = await addToIncident(
-        transaction,
-        organizationId,
-        existing.id,
-        [eventId],
-        timestamp,
-        failure.severity,
-      );
-      return { id: existing.id, lastSeenAt };
-    }
+    if (existing) return add(existing.id, group);
 
+    for (const [index, item] of group.entries()) {
+      const opened = await this.openIfEnough(transaction, item);
+      if (!opened) continue;
+      const rest = group.slice(index + 1);
+      return rest.length ? add(opened.id, rest) : opened;
+    }
+    return null;
+  }
+
+  /** Opens an incident if this failure and those around it reach the threshold. */
+  private async openIfEnough(
+    transaction: Prisma.TransactionClient,
+    {
+      organizationId,
+      integrationId,
+      environment,
+      timestamp,
+      failure,
+      windowMs,
+      required,
+    }: RecordedFailure,
+  ): Promise<{ id: string; lastSeenAt: Date } | null> {
     // Failures already attached to a resolved incident do not count again.
     const recent = await transaction.apiEvent.findMany({
       where: {

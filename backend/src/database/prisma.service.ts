@@ -3,12 +3,20 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Prisma, PrismaClient } from "../generated/prisma/client";
 
+/** Database connections each API or worker process may hold open. */
+const defaultPoolSize = 10;
+
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   constructor(config: ConfigService) {
+    const poolSize = Number(config.get("DATABASE_POOL_SIZE", defaultPoolSize));
+    if (!Number.isInteger(poolSize) || poolSize < 1) {
+      throw new Error("DATABASE_POOL_SIZE must be a positive integer.");
+    }
     super({
       adapter: new PrismaPg({
         connectionString: config.getOrThrow<string>("DATABASE_URL"),
+        max: poolSize,
       }),
     });
   }

@@ -12,6 +12,9 @@ import { PrismaService } from "../database/prisma.service";
 import { apiKeyScopesMetadata } from "./api-key-scopes.decorator";
 import type { ApiKeyPrincipal } from "./events.types";
 
+/** How exact an API key's "last used" time is. */
+const lastUsedPrecisionMs = 60_000;
+
 type ApiKeyRequest = Request & { apiKey?: ApiKeyPrincipal };
 
 @Injectable()
@@ -43,6 +46,7 @@ export class ApiKeyGuard implements CanActivate {
           scopes: true,
           expiresAt: true,
           revokedAt: true,
+          lastUsedAt: true,
         },
       }),
     );
@@ -58,14 +62,14 @@ export class ApiKeyGuard implements CanActivate {
       throw new ForbiddenException("The API key does not have the required scope.");
     }
 
-    const active = await this.prisma.withOrganization(key.organizationId, (transaction) =>
-      transaction.apiKey.updateMany({
-        where: { id: key.id, revokedAt: null },
-        data: { lastUsedAt: new Date() },
-      }),
-    );
-    if (active.count === 0) {
-      throw new UnauthorizedException("Invalid or expired API key.");
+    // Writing this on every request would make all of them wait their turn on one row.
+    if (!key.lastUsedAt || Date.now() - key.lastUsedAt.getTime() >= lastUsedPrecisionMs) {
+      await this.prisma.withOrganization(key.organizationId, (transaction) =>
+        transaction.apiKey.updateMany({
+          where: { id: key.id, revokedAt: null },
+          data: { lastUsedAt: new Date() },
+        }),
+      );
     }
     request.apiKey = {
       id: key.id,
