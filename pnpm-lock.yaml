@@ -71,6 +71,9 @@ importers:
         specifier: 7.8.2
         version: 7.8.2
     devDependencies:
+      "@integris/event-contracts":
+        specifier: workspace:*
+        version: link:../packages/event-contracts
       "@nestjs/cli":
         specifier: 12.0.15
         version: 12.0.15(@types/node@26.6.11)(prettier@3.7.4)
@@ -154,8 +157,13 @@ importers:
         specifier: 4.3.5
         version: 4.3.5
 
+  packages/event-contracts: {}
+
   packages/sdk-node:
     devDependencies:
+      "@integris/event-contracts":
+        specifier: workspace:*
+        version: link:../event-contracts
       "@types/node":
         specifier: 26.6.11
         version: 26.6.11

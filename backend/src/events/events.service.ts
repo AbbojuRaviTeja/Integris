@@ -16,6 +16,7 @@ import {
   refreshIntegrationStatus,
   resolveRecoveredIncidents,
 } from "./incident-state";
+import { normalizeEvent } from "./normalize-event";
 
 type RecordedFailure = {
   organizationId: string;
@@ -55,10 +56,11 @@ export class EventsService {
         const touchedIncidents = new Map<string, { integrationId: string; lastSeenAt: Date }>();
         const successByIntegration = new Map<string, boolean>();
 
+        const receivedAt = new Date();
         const events = input
           .map((event) => ({
             event,
-            timestamp: event.timestamp ? new Date(event.timestamp) : new Date(),
+            timestamp: event.timestamp ? new Date(event.timestamp) : receivedAt,
           }))
           .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
 
@@ -73,24 +75,19 @@ export class EventsService {
             );
           }
           const failure = detectFailure(event, integration.id);
+          const { tenantId, ...fields } = normalizeEvent(event, {
+            organizationId: apiKey.organizationId,
+            integration,
+            failure,
+            receivedAt,
+          });
           // ON CONFLICT DO NOTHING: a failed INSERT would abort the whole PostgreSQL
           // transaction, so duplicates must not raise.
           const inserted = await transaction.apiEvent.createMany({
             data: [
               {
-                organizationId: apiKey.organizationId,
-                integrationId: integration.id,
-                eventId: event.eventId,
-                provider: integration.provider,
-                operation: event.operation.trim(),
-                method: event.method?.toUpperCase() ?? null,
-                endpoint: event.endpoint ?? null,
-                statusCode: event.statusCode ?? null,
-                latencyMs: event.latencyMs ?? null,
-                errorType: event.errorType ?? null,
-                timestamp,
-                environment: event.environment,
-                traceId: event.traceId ?? null,
+                ...fields,
+                organizationId: tenantId,
                 targetKey: targetKey(
                   integration.id,
                   event.environment,

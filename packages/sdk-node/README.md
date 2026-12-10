@@ -51,6 +51,10 @@ Events are buffered in memory. Send what is left before your process exits:
 await integris.shutdown();
 ```
 
+## Compatibility
+
+Version 0.2.0 sends fields that older Integris servers reject, so upgrade the server before the SDK. Older SDK versions keep working with a newer server.
+
 ## Delivery
 
 - Events are sent in batches of 50, or every 5 seconds.
@@ -61,22 +65,22 @@ await integris.shutdown();
 
 ## What is sent
 
-Operation name, method, path, status code, latency, error code, trace ID and timestamp. Request and response bodies, headers and error messages are never sent.
+Operation name, method, path, status code, latency, error code, trace ID, timestamp, SDK version and, if you give one, the version of the API you called (`apiVersion`). Request and response bodies, headers and error messages are never sent.
 
 Paths are cleaned first: the host, query string and fragment are removed, and segments that look like IDs, email addresses or tokens are replaced. `operation` and `traceId` are sent as you provide them, so do not put personal data in them.
 
 ## Options
 
-| Option            | Default | Description                      |
-| ----------------- | ------- | -------------------------------- |
+| Option            | Default | Description                       |
+| ----------------- | ------- | --------------------------------- |
 | `apiKey`          |         | Key with the `events:write` scope |
-| `baseUrl`         |         | Integris API URL                 |
-| `integrationId`   |         | Integration the calls belong to  |
-| `environment`     |         | Environment of your application  |
-| `batchSize`       | 50      | Events per request, up to 100    |
-| `flushIntervalMs` | 5000    | Time between automatic sends     |
-| `maxQueueSize`    | 1000    | Buffer limit                     |
-| `maxRetries`      | 3       | Retries per batch                |
-| `retryDelayMs`    | 500     | First retry delay                |
-| `timeoutMs`       | 5000    | Time limit per request           |
-| `onError`         |         | `(error, droppedCount) => void`  |
+| `baseUrl`         |         | Integris API URL                  |
+| `integrationId`   |         | Integration the calls belong to   |
+| `environment`     |         | Environment of your application   |
+| `batchSize`       | 50      | Events per request, up to 100     |
+| `flushIntervalMs` | 5000    | Time between automatic sends      |
+| `maxQueueSize`    | 1000    | Buffer limit                      |
+| `maxRetries`      | 3       | Retries per batch                 |
+| `retryDelayMs`    | 500     | First retry delay                 |
+| `timeoutMs`       | 5000    | Time limit per request            |
+| `onError`         |         | `(error, droppedCount) => void`   |

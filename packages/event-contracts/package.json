@@ -1,0 +1,10 @@
+{
+  "name": "@integris/event-contracts",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The shape of an Integris event, shared by the SDK and the backend.",
+  "types": "index.d.ts",
+  "files": [
+    "index.d.ts"
+  ]
+}

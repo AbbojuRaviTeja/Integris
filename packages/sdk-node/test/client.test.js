@@ -114,3 +114,14 @@ test("monitor records results and errors without changing them", async () => {
   assert.equal(second.errorType, "CONNECTION_ERROR");
   assert.ok(!JSON.stringify(api.requests).includes("secret detail"));
 });
+
+test("marks events with the schema, SDK and API versions", async () => {
+  const api = fakeApi(201);
+  const sdk = client(api);
+  sdk.capture({ operation: "list-customers", apiVersion: "2024-06-20" });
+  await sdk.shutdown();
+  const [event] = api.requests[0].events;
+  assert.equal(event.schemaVersion, 1);
+  assert.equal(event.sdkVersion, require("../package.json").version);
+  assert.equal(event.apiVersion, "2024-06-20");
+});

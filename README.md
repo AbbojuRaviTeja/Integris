@@ -8,6 +8,7 @@ Integris is an API integration failure intelligence platform that monitors third
 - [Database diagram](docs/architecture/database.md)
 - [Decision records](docs/decisions/README.md)
 - [Deployment](docs/deployment.md): run it on a server with Docker
+- [Event ingestion](docs/system-design/event-ingestion.md): the event format and how it is versioned
 - API reference: Swagger UI at `/docs` on the running API
 - [Node.js SDK](packages/sdk-node/README.md)
 
@@ -17,6 +18,7 @@ Integris is an API integration failure intelligence platform that monitors third
 - `backend`: NestJS modular monolith.
 - `worker`: Background BullMQ job processor.
 - `packages/sdk-node`: Customer Node.js telemetry SDK.
+- `packages/event-contracts`: The event format shared by the SDK and the backend.
 - `infrastructure/docker`: Container configuration.
 - `docs`: Architecture and technical documentation.
 

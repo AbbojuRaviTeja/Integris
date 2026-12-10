@@ -228,6 +228,10 @@ model ApiEvent {
   timestamp      DateTime        @default(now()) @db.Timestamptz(3)
   environment    Environment
   traceId        String?         @map("trace_id")
+  schemaVersion  Int             @default(1) @map("schema_version")
+  errorCategory  String?         @map("error_category")
+  sdkVersion     String?         @map("sdk_version")
+  apiVersion     String?         @map("api_version")
   // Hash of the operation and endpoint called; used to match successes to failures.
   targetKey      String?         @map("target_key")
   // Set on failed calls only; failures are counted per group.

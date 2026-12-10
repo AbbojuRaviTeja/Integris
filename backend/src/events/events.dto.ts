@@ -5,6 +5,7 @@ import {
   IsArray,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -16,9 +17,17 @@ import {
   ValidateNested,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import type { IncomingEvent } from "@integris/event-contracts";
 import { Environment } from "../generated/prisma/client";
 
-export class IngestEventDto {
+const supportedSchemaVersions = [1];
+
+export class IngestEventDto implements IncomingEvent {
+  @ApiPropertyOptional({ enum: supportedSchemaVersions, default: 1 })
+  @IsOptional()
+  @IsIn(supportedSchemaVersions)
+  schemaVersion?: number;
+
   @ApiProperty({ maxLength: 160 })
   @IsString()
   @MinLength(1)
@@ -81,6 +90,18 @@ export class IngestEventDto {
   @IsString()
   @MaxLength(128)
   traceId?: string;
+
+  @ApiPropertyOptional({ maxLength: 32 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  sdkVersion?: string;
+
+  @ApiPropertyOptional({ maxLength: 32, example: "2024-06-20" })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  apiVersion?: string;
 }
 
 export class IngestEventsDto {

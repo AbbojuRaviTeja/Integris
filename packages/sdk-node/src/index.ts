@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
+import type {
+  EventEnvironment,
+  EventSchemaVersion,
+  IncomingEvent,
+} from "@integris/event-contracts";
 import { classifyError, sanitizeEndpoint } from "./sanitize";
 
 export { classifyError, sanitizeEndpoint };
 
-export type Environment = "DEVELOPMENT" | "STAGING" | "PRODUCTION";
+export type Environment = EventEnvironment;
+
+/** Sent with every event. Keep in step with `version` in package.json. */
+const sdkVersion = "0.2.0";
+const schemaVersion: EventSchemaVersion = 1;
 
 export interface IntegrisOptions {
   /** API key with the `events:write` scope. */
@@ -36,6 +45,8 @@ export interface CallDetails {
   /** URL or path. It is sanitized before being sent. */
   endpoint?: string;
   traceId?: string;
+  /** Version of the third-party API being called, for example `2024-06-20`. */
+  apiVersion?: string;
 }
 
 export interface CaptureInput extends CallDetails {
@@ -43,20 +54,6 @@ export interface CaptureInput extends CallDetails {
   latencyMs?: number;
   errorType?: string;
   timestamp?: Date;
-}
-
-interface IntegrisEvent {
-  eventId: string;
-  integrationId: string;
-  environment: Environment;
-  operation: string;
-  timestamp: string;
-  method?: string;
-  endpoint?: string;
-  statusCode?: number;
-  latencyMs?: number;
-  errorType?: string;
-  traceId?: string;
 }
 
 type SendResult = { delivered: true } | { delivered: false; retryable: boolean; error: Error };
@@ -74,7 +71,7 @@ export class IntegrisClient {
   private readonly batchSize: number;
   private readonly maxQueueSize: number;
   private readonly timer: NodeJS.Timeout;
-  private queue: IntegrisEvent[] = [];
+  private queue: IncomingEvent[] = [];
   private flushing: Promise<void> = Promise.resolve();
   private unreachable = false;
   private closed = false;
@@ -101,7 +98,9 @@ export class IntegrisClient {
   capture(input: CaptureInput): void {
     if (this.closed) return;
     const { statusCode, latencyMs } = input;
-    const event: IntegrisEvent = {
+    const event: IncomingEvent = {
+      schemaVersion,
+      sdkVersion,
       eventId: randomUUID(),
       integrationId: this.options.integrationId,
       environment: this.options.environment,
@@ -117,9 +116,13 @@ export class IntegrisClient {
       event.latencyMs = Math.min(600_000, Math.max(0, Math.round(latencyMs)));
     }
     if (input.errorType) {
-      event.errorType = input.errorType.toUpperCase().replace(/[^A-Z0-9_]/g, "_").slice(0, 80);
+      event.errorType = input.errorType
+        .toUpperCase()
+        .replace(/[^A-Z0-9_]/g, "_")
+        .slice(0, 80);
     }
     if (input.traceId) event.traceId = input.traceId.slice(0, 128);
+    if (input.apiVersion) event.apiVersion = input.apiVersion.slice(0, 32);
 
     this.queue.push(event);
     this.trimQueue();
@@ -186,7 +189,7 @@ export class IntegrisClient {
     }
   }
 
-  private async sendWithRetries(batch: IntegrisEvent[]): Promise<SendResult> {
+  private async sendWithRetries(batch: IncomingEvent[]): Promise<SendResult> {
     const maxRetries = this.options.maxRetries ?? 3;
     const baseDelay = this.options.retryDelayMs ?? 500;
     let result = await this.send(batch);
@@ -198,7 +201,7 @@ export class IntegrisClient {
     return result;
   }
 
-  private async send(batch: IntegrisEvent[]): Promise<SendResult> {
+  private async send(batch: IncomingEvent[]): Promise<SendResult> {
     try {
       const response = await (this.options.fetch ?? fetch)(this.url, {
         method: "POST",

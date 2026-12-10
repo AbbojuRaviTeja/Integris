@@ -10,6 +10,7 @@ COPY backend/package.json backend/
 COPY frontend/package.json frontend/
 COPY worker/package.json worker/
 COPY packages/sdk-node/package.json packages/sdk-node/
+COPY packages/event-contracts/package.json packages/event-contracts/
 RUN pnpm install --frozen-lockfile --filter @integris/frontend
 
 COPY frontend frontend
