@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { authSessionSchema } from "@/lib/auth-contracts";
@@ -12,6 +13,7 @@ import { FieldError, Notice } from "@/components/ui";
 const loginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address.").max(254),
   password: z.string().min(12, "Password must be at least 12 characters.").max(128),
+  code: z.string().trim().max(32).optional(),
 });
 
 const registerSchema = z
@@ -56,6 +58,8 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     resolver: zodResolver(registerSchema),
     defaultValues: { name: "", email: "", password: "", confirmPassword: "" },
   });
+  // Set once the password is accepted and a second step is needed.
+  const [needsCode, setNeedsCode] = useState(false);
   const authMutation = useMutation({
     mutationFn: async (input: AuthMutationValues) => {
       const body =
@@ -65,7 +69,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
               email: input.values.email,
               password: input.values.password,
             }
-          : input.values;
+          : { ...input.values, code: input.values.code || undefined };
       const response = await fetch(`/api/auth/${input.mode}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -78,6 +82,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
         throw new Error("The authentication service returned an unreadable response.");
       }
       if (!response.ok) {
+        if (typeof payload === "object" && payload !== null && "twoFactorRequired" in payload) {
+          setNeedsCode(true);
+        }
         throw new Error(getErrorMessage(payload));
       }
       const parsed = authSessionSchema.safeParse(payload);
@@ -122,7 +129,14 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
             : "Your session is held in an HttpOnly cookie and is not exposed to browser JavaScript."}
         </p>
         {authMutation.isError ? (
-          <Notice title="Authentication failed" variant="error">
+          <Notice
+            title={
+              authMutation.error.message.startsWith("Enter the code")
+                ? "Two-step verification"
+                : "Authentication failed"
+            }
+            variant={authMutation.error.message.startsWith("Enter the code") ? "info" : "error"}
+          >
             {authMutation.error.message}
           </Notice>
         ) : null}
@@ -205,6 +219,19 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
               />
               <FieldError>{login.formState.errors.password?.message}</FieldError>
             </div>
+            {needsCode ? (
+              <div className="form-field">
+                <label htmlFor="login-code">Verification code</label>
+                <input
+                  autoComplete="one-time-code"
+                  autoFocus
+                  id="login-code"
+                  maxLength={32}
+                  placeholder="6-digit or recovery code"
+                  {...login.register("code")}
+                />
+              </div>
+            ) : null}
             <button
               className="button button-primary auth-submit"
               disabled={authMutation.isPending}

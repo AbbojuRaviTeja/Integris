@@ -22,8 +22,10 @@ const routes: Record<string, RegExp[]> = {
     /^profile$/,
     /^api-keys$/,
     /^schema-history$/,
+    /^auth\/two-factor$/,
   ],
   POST: [
+    /^auth\/two-factor\/(setup|enable|disable)$/,
     /^integrations$/,
     new RegExp(`^integrations/${uuid}/endpoints$`),
     /^organization\/invitations$/,

@@ -82,6 +82,7 @@ An incident resolves by itself after 10 minutes without a new failure, once a ca
 | Passwords | Hashed with scrypt |
 | Sessions | 15-minute access tokens; single-use refresh tokens for up to 7 days |
 | Password guessing | 5 wrong passwords for an email from one address, or 20 from all addresses, pause sign-in for 15 minutes |
+| Stolen password | Optional two-step verification with an authenticator app, plus one-time recovery codes. The secret is stored encrypted |
 | API keys | Only a hash is stored; keys have scopes and can be rotated or revoked |
 | Sensitive data in telemetry | The SDK never sends request bodies or headers, and strips query strings and IDs from URLs |
 

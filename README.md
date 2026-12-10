@@ -30,7 +30,7 @@ Provider polling is not performed. Applications send telemetry to `POST /v1/even
 
 An incident opens when failures of one kind on one endpoint reach a threshold within five minutes: 3 for timeouts, server errors, connection, DNS and TLS errors, and 5 for everything else, including authentication and permission errors. It resolves by itself after ten minutes without failures, once a call to that endpoint has succeeded. The rules are in [failure-rules.ts](backend/src/events/failure-rules.ts).
 
-Five wrong passwords for one email from one address within 15 minutes pause sign-in for 15 minutes (20 across all addresses). This needs Redis. Invitation links are emailed when `SMTP_URL` is set (see `.env.example`); without it, copy the link from the workspace settings. Authentication credentials are sent to the backend; the frontend keeps the access and refresh tokens only in HttpOnly cookies and renews an expired session automatically.
+Five wrong passwords for one email from one address within 15 minutes pause sign-in for 15 minutes (20 across all addresses). This needs Redis. Users can turn on two-step verification (an authenticator app code at sign-in, with recovery codes) from their profile. Invitation links are emailed when `SMTP_URL` is set (see `.env.example`); without it, copy the link from the workspace settings. Authentication credentials are sent to the backend; the frontend keeps the access and refresh tokens only in HttpOnly cookies and renews an expired session automatically.
 
 Run the frontend locally:
 

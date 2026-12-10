@@ -60,6 +60,11 @@ export class LoginThrottleService implements OnModuleDestroy {
     }
   }
 
+  /** Takes back an attempt that was neither right nor wrong. Earlier ones still count. */
+  async release(attempt: LoginAttempt): Promise<void> {
+    await this.run(() => this.redis.multi().decr(attempt.address.key).decr(attempt.email.key).exec());
+  }
+
   /** Call after a correct password. */
   async succeeded(attempt: LoginAttempt): Promise<void> {
     await this.run(() =>

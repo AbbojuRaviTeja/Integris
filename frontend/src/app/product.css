@@ -1560,3 +1560,23 @@ button:disabled {
     padding: 0 8px;
   }
 }
+
+.two-factor-form {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.two-factor-form .form-field {
+  max-width: 320px;
+  width: 100%;
+}
+
+.recovery-codes {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(2, max-content);
+  margin-top: 8px;
+  column-gap: 24px;
+}

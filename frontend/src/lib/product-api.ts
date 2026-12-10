@@ -153,6 +153,40 @@ export async function updateIncidentStatus(
   });
 }
 
+export async function fetchTwoFactor() {
+  return parseResponse(
+    z.object({ enabled: z.boolean(), recoveryCodesLeft: z.number() }),
+    await requestProduct("auth/two-factor"),
+  );
+}
+
+export async function setupTwoFactor(password: string) {
+  return parseResponse(
+    z.object({ secret: z.string(), otpauthUrl: z.string() }),
+    await requestProduct("auth/two-factor/setup", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+  );
+}
+
+export async function enableTwoFactor(code: string) {
+  return parseResponse(
+    z.object({ recoveryCodes: z.array(z.string()) }),
+    await requestProduct("auth/two-factor/enable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  );
+}
+
+export async function disableTwoFactor(password: string, code: string) {
+  await requestProduct("auth/two-factor/disable", {
+    method: "POST",
+    body: JSON.stringify({ password, code }),
+  });
+}
+
 export async function fetchOrganization() {
   return parseResponse(organizationSchema, await requestProduct("organization"));
 }

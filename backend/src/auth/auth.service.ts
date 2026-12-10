@@ -11,87 +11,18 @@ import {
   createHmac,
   randomBytes,
   randomUUID,
-  scrypt,
   timingSafeEqual,
 } from "node:crypto";
 import { isUUID } from "class-validator";
 import { PrismaService } from "../database/prisma.service";
 import { LoginThrottleService } from "./login-throttle.service";
+import { derivePasswordKey, dummyPasswordSalt, hashPassword, verifyPassword } from "./password";
+import { TwoFactorService } from "./two-factor.service";
 import type { AccessTokenClaims, AuthSession, AuthTokenResponse } from "./auth.types";
 
 const accessTokenLifetimeSeconds = 15 * 60;
 const refreshTokenLifetimeSeconds = 7 * 24 * 60 * 60;
 const refreshTokenBytes = 32;
-const passwordKeyBytes = 64;
-const passwordSaltBytes = 16;
-const passwordScryptCost = 16_384;
-const passwordScryptBlockSize = 8;
-const passwordScryptParallelization = 1;
-const passwordScryptMaxMemory = 64 * 1024 * 1024;
-const dummyPasswordSalt = Buffer.alloc(passwordSaltBytes, 0x5a);
-
-function derivePasswordKey(password: string, salt: Buffer): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    scrypt(
-      password,
-      salt,
-      passwordKeyBytes,
-      {
-        N: passwordScryptCost,
-        r: passwordScryptBlockSize,
-        p: passwordScryptParallelization,
-        maxmem: passwordScryptMaxMemory,
-      },
-      (error, derivedKey) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve(derivedKey);
-      },
-    );
-  });
-}
-
-async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(passwordSaltBytes);
-  const derivedKey = await derivePasswordKey(password, salt);
-  return [
-    "scrypt",
-    passwordScryptCost,
-    passwordScryptBlockSize,
-    passwordScryptParallelization,
-    salt.toString("base64url"),
-    derivedKey.toString("base64url"),
-  ].join("$");
-}
-
-async function verifyPassword(password: string, encodedHash: string): Promise<boolean> {
-  const [algorithm, cost, blockSize, parallelization, saltText, keyText, extra] =
-    encodedHash.split("$");
-  if (
-    algorithm !== "scrypt" ||
-    cost !== String(passwordScryptCost) ||
-    blockSize !== String(passwordScryptBlockSize) ||
-    parallelization !== String(passwordScryptParallelization) ||
-    !saltText ||
-    !keyText ||
-    extra !== undefined ||
-    !/^[A-Za-z0-9_-]+$/.test(saltText) ||
-    !/^[A-Za-z0-9_-]+$/.test(keyText)
-  ) {
-    return false;
-  }
-
-  const salt = Buffer.from(saltText, "base64url");
-  const storedKey = Buffer.from(keyText, "base64url");
-  if (salt.length !== passwordSaltBytes || storedKey.length !== passwordKeyBytes) {
-    return false;
-  }
-
-  const derivedKey = await derivePasswordKey(password, salt);
-  return timingSafeEqual(derivedKey, storedKey);
-}
 
 function hashRefreshToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -108,6 +39,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly loginThrottle: LoginThrottleService,
+    private readonly twoFactor: TwoFactorService,
     config: ConfigService,
   ) {
     const secret = config.getOrThrow<string>("JWT_ACCESS_SECRET");
@@ -176,7 +108,7 @@ export class AuthService {
   }
 
   async login(
-    input: { email: string; password: string },
+    input: { email: string; password: string; code?: string },
     clientAddress: string,
   ): Promise<AuthTokenResponse> {
     const email = input.email.trim().toLowerCase();
@@ -184,7 +116,7 @@ export class AuthService {
     const attempt = await this.loginThrottle.begin(email, clientAddress);
     const user = await this.prisma.user.findUnique({
       where: { email },
-      select: { id: true, email: true, name: true, passwordHash: true },
+      select: { id: true, email: true, name: true, passwordHash: true, totpEnabledAt: true },
     });
     const passwordMatches = user
       ? await verifyPassword(input.password, user.passwordHash)
@@ -193,6 +125,23 @@ export class AuthService {
     if (!user || !passwordMatches) {
       await this.loginThrottle.failed(attempt);
       throw new UnauthorizedException("Invalid email or password.");
+    }
+    if (user.totpEnabledAt) {
+      if (!input.code) {
+        // The password was right, so this does not count as a wrong attempt.
+        await this.loginThrottle.release(attempt);
+        throw new UnauthorizedException({
+          message: "Enter the code from your authenticator app.",
+          twoFactorRequired: true,
+        });
+      }
+      if (!(await this.twoFactor.verify(user.id, input.code))) {
+        await this.loginThrottle.failed(attempt);
+        throw new UnauthorizedException({
+          message: "That code is not valid.",
+          twoFactorRequired: true,
+        });
+      }
     }
     await this.loginThrottle.succeeded(attempt);
 

@@ -32,6 +32,7 @@ import {
   Notice,
   PageHeader,
 } from "@/components/ui";
+import { TwoFactorCard } from "@/components/two-factor-card";
 
 const organizationSchema = z.object({
   name: z.string().trim().min(2, "Organization name must have at least 2 characters.").max(60),
@@ -399,6 +400,7 @@ export function ProfilePage() {
       {saveProfile.isSuccess ? <Notice variant="success">Profile saved.</Notice> : null}
       <div className="settings-layout">
         <SettingsNavigation current="profile" />
+        <div className="settings-content">
         <section className="settings-card">
           <div className="profile-summary"><span className="profile-avatar-large">{profile.name.slice(0, 1).toUpperCase()}</span><div><h2>{profile.name}</h2><p>{profile.email}</p></div></div>
           <form className="form-grid" noValidate onSubmit={form.handleSubmit((values) => saveProfile.mutate(values))}>
@@ -407,6 +409,8 @@ export function ProfilePage() {
             <div className="form-footer form-field-wide"><span className="form-footnote">Password and authentication settings are managed separately.</span><button className="button button-primary" disabled={saveProfile.isPending} type="submit">{saveProfile.isPending ? "Saving…" : "Save profile"}</button></div>
           </form>
         </section>
+        <TwoFactorCard />
+        </div>
       </div>
     </div>
   );

@@ -25,6 +25,8 @@ erDiagram
         uuid id PK
         string email UK
         string password_hash
+        string totp_secret "encrypted, empty if two-step is off"
+        string_array recovery_code_hashes
         string name
     }
     organizations {

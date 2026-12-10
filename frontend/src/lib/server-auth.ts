@@ -75,8 +75,10 @@ export async function handleAuthRequest(request: Request, mode: AuthMode) {
   }
 
   if (!apiResponse.ok) {
+    const twoFactorRequired =
+      typeof apiPayload === "object" && apiPayload !== null && "twoFactorRequired" in apiPayload;
     return NextResponse.json(
-      { message: getErrorMessage(apiPayload) },
+      { message: getErrorMessage(apiPayload), ...(twoFactorRequired ? { twoFactorRequired } : {}) },
       { status: apiResponse.status },
     );
   }

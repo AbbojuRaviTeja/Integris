@@ -16,6 +16,8 @@ export async function register(page: Page, email = newEmail()) {
   await page.getByLabel("Confirm password").fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  // A click that lands while the development server is still compiling is lost.
+  await page.waitForLoadState("networkidle");
   return email;
 }
 
