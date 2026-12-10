@@ -348,6 +348,7 @@ model ApiEvent {
   @@index([organizationId, integrationId, environment, timestamp])
   @@index([integrationId, failureGroupKey, timestamp])
   @@index([integrationId, targetKey, timestamp])
+  @@index([timestamp], map: "api_events_timestamp_brin", type: Brin)
   @@map("api_events")
 }
 
@@ -388,6 +389,7 @@ model IncidentEvent {
 
   @@unique([incidentId, eventId], map: "incident_events_incident_event_key")
   @@index([organizationId])
+  @@index([organizationId, eventId])
   @@map("incident_events")
 }
 

@@ -12,6 +12,7 @@ x-backend: &backend
     DATABASE_URL: postgresql://integris_app:${POSTGRES_APP_PASSWORD:?}@postgres:5432/integris
     REDIS_URL: redis://redis:6379
     DATABASE_POOL_SIZE: ${DATABASE_POOL_SIZE:-10}
+    EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-0}
     JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?}
     TWO_FACTOR_KEY: ${TWO_FACTOR_KEY:-}
     APP_URL: ${APP_URL:-http://localhost:3000}

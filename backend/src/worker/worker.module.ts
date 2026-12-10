@@ -10,6 +10,7 @@ import { ClickHouseService } from "../analytics/clickhouse.service";
 import { EventsService } from "../events/events.service";
 import { DeadLetterService } from "./dead-letter.service";
 import { EventProcessor } from "./event.processor";
+import { RetentionService } from "./retention.service";
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { EventProcessor } from "./event.processor";
     OutboxRelay,
     ClickHouseService,
     AnalyticsExporter,
+    RetentionService,
   ],
 })
 export class WorkerModule {}
