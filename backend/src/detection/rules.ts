@@ -8,6 +8,17 @@ export type LatencyRule = {
   minCalls: number;
 };
 
+/** Compare each period with what is normal for the endpoint. See src/anomaly. */
+export type AnomalyRule = {
+  periodMinutes: number;
+  /** How many standard deviations from normal counts as unusual. Lower finds more. */
+  sensitivity: number;
+  /** Earlier periods needed before anything is judged. */
+  minPeriods: number;
+  /** Calls a period needs for its error rate and latency to be judged. */
+  minCalls: number;
+};
+
 /** The settings that can also be changed for a single operation. */
 export type OperationRules = {
   slowCallMs?: number;
@@ -23,6 +34,7 @@ export type DetectionSettings = OperationRules & {
   failuresToOpen?: number | null;
   schemaLearningSamples?: number;
   schemaConfirmationSamples?: number;
+  anomaly?: AnomalyRule | null;
   operations?: (OperationRules & { operation: string })[];
 };
 
@@ -35,6 +47,7 @@ export type Rules = {
   failuresToOpen: number | null;
   schemaLearningSamples: number;
   schemaConfirmationSamples: number;
+  anomaly: AnomalyRule | null;
 };
 
 export const allowedWindowMinutes = [1, 5, 15, 60];
@@ -49,6 +62,7 @@ export const defaultRules: Rules = {
   failuresToOpen: null,
   schemaLearningSamples: 5,
   schemaConfirmationSamples: 3,
+  anomaly: null,
 };
 
 /** Defaults, then the integration's settings, then those for the operation. */

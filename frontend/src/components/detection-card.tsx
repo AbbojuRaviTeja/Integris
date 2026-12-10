@@ -44,6 +44,8 @@ function DetectionForm({
   const [window, setWindow] = useState(String(saved.errorRate?.windowMinutes ?? 5));
   const [minCalls, setMinCalls] = useState(text(saved.errorRate?.minCalls) || "20");
 
+  const [unusual, setUnusual] = useState(Boolean(saved.anomaly));
+
   const save = useMutation({
     mutationFn: () => {
       const windowMinutes = Number(window);
@@ -55,11 +57,21 @@ function DetectionForm({
       const percent = number(errorPercent);
       const threshold = number(p95);
       // Settings this form does not show, such as per-operation ones, are kept.
-      const { slowCallMs, ignoredStatusCodes, errorRate, latency, ...others } = saved;
+      const { slowCallMs, ignoredStatusCodes, errorRate, latency, anomaly, ...others } = saved;
       void [slowCallMs, ignoredStatusCodes, errorRate, latency];
       const slowMs = number(slow);
       return saveDetectionSettings(integrationId, {
         ...others,
+        ...(unusual
+          ? {
+              anomaly: anomaly ?? {
+                periodMinutes: 5,
+                sensitivity: 3,
+                minPeriods: 12,
+                minCalls: 10,
+              },
+            }
+          : {}),
         ...(slowMs === undefined ? {} : { slowCallMs: slowMs }),
         ...(codes.length ? { ignoredStatusCodes: codes } : {}),
         ...(percent === undefined
@@ -116,6 +128,14 @@ function DetectionForm({
         </select>
       </div>
       {field("min-calls", "Only with at least this many calls", minCalls, setMinCalls, "20")}
+      <label className="checkbox-label form-field-wide">
+        <input
+          checked={unusual}
+          onChange={(event) => setUnusual(event.target.checked)}
+          type="checkbox"
+        />
+        <span>Also alert me when errors, speed or traffic are unusual for this integration</span>
+      </label>
       <div className="form-footer form-field-wide">
         <span className="form-footnote" role="status">
           {save.isError ? save.error.message : save.isSuccess ? "Limits saved." : ""}

@@ -48,6 +48,7 @@ enum IncidentCategory {
   UNKNOWN
   SCHEMA_CHANGE
   ERROR_RATE
+  ANOMALY
 
   @@map("incident_category")
 }

@@ -28,6 +28,15 @@ export const ingestJobOptions = {
 };
 
 export const recoveryJobName = "recovery";
+export const anomalyJobName = "anomaly";
+
+/** Delayed comparison of one finished period with the ones before it. */
+export type AnomalyJob = {
+  organizationId: string;
+  integrationId: string;
+  /** Milliseconds since 1970. */
+  periodEnd: number;
+};
 
 /** Delayed check for incidents that went quiet. */
 export type RecoveryJob = {

@@ -3,10 +3,12 @@ import { ConfigService } from "@nestjs/config";
 import { Queue, UnrecoverableError, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import {
+  anomalyJobName,
   defaultRedisUrl,
   eventQueueName,
   ingestJobName,
   recoveryJobName,
+  type AnomalyJob,
   type IngestJob,
   type RecoveryJob,
 } from "../events/event-queue";
@@ -53,8 +55,17 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
             const { organizationId, integrationId } = job.data as RecoveryJob;
             return await this.events.checkRecovery(organizationId, integrationId);
           }
+          if (job.name === anomalyJobName) {
+            return await this.runAnomalyCheck(job.data as unknown as AnomalyJob);
+          }
           const { apiKey, events, batchId, replay } = job.data as IngestJob;
-          const { recoveryChecks, ...result } = await this.events.ingest(apiKey, events);
+          const { recoveryChecks, anomalyChecks, ...result } = await this.events.ingest(
+            apiKey,
+            events,
+          );
+          for (const check of anomalyChecks) {
+            await this.scheduleAnomalyCheck({ organizationId: apiKey.organizationId, ...check });
+          }
           for (const check of recoveryChecks) {
             await this.scheduleRecoveryCheck(apiKey.organizationId, check);
           }
@@ -111,6 +122,35 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       this.logger.warn(`Queue report failed: ${String(error)}`);
     }
+  }
+
+  private async runAnomalyCheck({ organizationId, integrationId, periodEnd }: AnomalyJob) {
+    const { periodMinutes, ...result } = await this.events.checkAnomalies(
+      organizationId,
+      integrationId,
+      periodEnd,
+    );
+    // Check the next period too, so that traffic stopping altogether is noticed.
+    if (periodMinutes) {
+      await this.scheduleAnomalyCheck({
+        organizationId,
+        integrationId,
+        periodEnd: periodEnd + periodMinutes * 60_000,
+      });
+    }
+    return result;
+  }
+
+  /** One check per integration and period, a few seconds after the period ends. */
+  private async scheduleAnomalyCheck(check: AnomalyJob): Promise<void> {
+    await (this.queue as unknown as Queue<AnomalyJob> | undefined)?.add(anomalyJobName, check, {
+      jobId: `anomaly-${check.integrationId}-${check.periodEnd}`,
+      delay: Math.max(0, check.periodEnd + 5000 - Date.now()),
+      attempts: 5,
+      backoff: { type: "exponential", delay: 1000 },
+      removeOnComplete: true,
+      removeOnFail: 1000,
+    });
   }
 
   /** At most one check per integration for each minute in which failures arrived. */

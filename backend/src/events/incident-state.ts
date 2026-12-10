@@ -110,8 +110,9 @@ export async function resolveRecoveredIncidents(
     where: {
       integrationId,
       status: { not: IncidentStatus.RESOLVED },
-      // A changed response does not change back because calls succeed.
-      category: { not: IncidentCategory.SCHEMA_CHANGE },
+      // A changed response does not change back because calls succeed, and anomalies are
+      // resolved by the anomaly check.
+      category: { notIn: [IncidentCategory.SCHEMA_CHANGE, IncidentCategory.ANOMALY] },
       lastSeenAt: { lte: quietSince },
     },
     select: { id: true, environment: true, groupKey: true },

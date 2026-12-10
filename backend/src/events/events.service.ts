@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable } from "@nestjs/common";
 import { IncidentStatus, Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../database/prisma.service";
+import { checkAnomalies } from "../anomaly/anomaly-check";
 import { rulesFor, type DetectionSettings } from "../detection/rules";
 import { checkWindowRules, type Target } from "../detection/window-rules";
 import { observeResponse } from "../schemas/observe-response";
@@ -206,13 +207,50 @@ export class EventsService {
           await refreshIntegrationStatus(transaction, integrationId, successObserved);
         }
 
+        // The end of the latest period each integration received calls in.
+        const anomalyChecks = new Map<string, number>();
+        for (const target of targets.values()) {
+          const rule = rulesFor(settingsById.get(target.integrationId), "").anomaly;
+          if (!rule) continue;
+          const size = rule.periodMinutes * 60_000;
+          const periodEnd = (Math.floor(target.timestamp.getTime() / size) + 1) * size;
+          anomalyChecks.set(
+            target.integrationId,
+            Math.max(periodEnd, anomalyChecks.get(target.integrationId) ?? 0),
+          );
+        }
+
         return {
           accepted,
           duplicates,
+          anomalyChecks: [...anomalyChecks].map(([integrationId, periodEnd]) => ({
+            integrationId,
+            periodEnd,
+          })),
           incidents: [...touchedIncidents.keys()],
           resolved,
           recoveryChecks: [...touchedIncidents.values()],
         };
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    );
+  }
+
+  /** Compares the period ending at `periodEnd` with the integration's normal behaviour. */
+  async checkAnomalies(organizationId: string, integrationId: string, periodEnd: number) {
+    return this.prisma.withOrganization(
+      organizationId,
+      async (transaction) => {
+        const result = await checkAnomalies(
+          transaction,
+          organizationId,
+          integrationId,
+          new Date(periodEnd),
+        );
+        if (result.opened.length || result.resolved.length) {
+          await refreshIntegrationStatus(transaction, integrationId, true);
+        }
+        return result;
       },
       { maxWait: 10_000, timeout: 30_000 },
     );

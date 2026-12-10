@@ -156,6 +156,14 @@ export const failedBatchSchema = z.object({
 
 // Loose, so settings this app does not show survive being saved again.
 export const detectionSettingsSchema = z.looseObject({
+  anomaly: z
+    .object({
+      periodMinutes: z.number(),
+      sensitivity: z.number(),
+      minPeriods: z.number(),
+      minCalls: z.number(),
+    })
+    .nullish(),
   slowCallMs: z.number().optional(),
   ignoredStatusCodes: z.array(z.number()).optional(),
   errorRate: z

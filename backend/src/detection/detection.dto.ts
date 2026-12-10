@@ -56,6 +56,30 @@ export class LatencyRuleDto {
   minCalls!: number;
 }
 
+export class AnomalyRuleDto {
+  @ApiProperty({ enum: [1, 5, 15, 60] })
+  @IsIn(allowedWindowMinutes)
+  periodMinutes!: number;
+
+  @ApiProperty({ minimum: 1, maximum: 10, example: 3 })
+  @IsNumber()
+  @Min(1)
+  @Max(10)
+  sensitivity!: number;
+
+  @ApiProperty({ minimum: 3, maximum: 48, example: 12 })
+  @IsInt()
+  @Min(3)
+  @Max(48)
+  minPeriods!: number;
+
+  @ApiProperty({ minimum: 1, example: 10 })
+  @IsInt()
+  @Min(1)
+  @Max(100_000)
+  minCalls!: number;
+}
+
 export class OperationRulesDto {
   @ApiPropertyOptional({ minimum: 1, maximum: 600_000 })
   @IsOptional()
@@ -120,6 +144,12 @@ export class DetectionSettingsDto extends OperationRulesDto {
   @Min(1)
   @Max(100)
   schemaConfirmationSamples?: number;
+
+  @ApiPropertyOptional({ type: AnomalyRuleDto, nullable: true })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AnomalyRuleDto)
+  anomaly?: AnomalyRuleDto | null;
 
   @ApiPropertyOptional({ type: [NamedOperationRulesDto] })
   @IsOptional()

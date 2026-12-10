@@ -29,6 +29,7 @@ export const failureThresholds: Record<IncidentCategory, number> = {
   // detection/window-rules.ts.
   SCHEMA_CHANGE: 1,
   ERROR_RATE: 1,
+  ANOMALY: 1,
 };
 
 export type DetectedFailure = {
