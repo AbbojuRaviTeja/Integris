@@ -16,10 +16,7 @@ Integris is an API integration failure intelligence platform that monitors third
 - `frontend`: Next.js customer dashboard.
 - `backend`: NestJS modular monolith.
 - `worker`: Background BullMQ job processor.
-- `packages/shared-types`: Shared TypeScript domain types.
-- `packages/event-contracts`: API event schemas and contracts.
 - `packages/sdk-node`: Customer Node.js telemetry SDK.
-- `packages/shared-config`: Shared formatting and configuration.
 - `infrastructure/docker`: Container configuration.
 - `docs`: Architecture and technical documentation.
 

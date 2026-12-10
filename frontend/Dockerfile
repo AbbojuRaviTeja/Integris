@@ -9,10 +9,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY backend/package.json backend/
 COPY frontend/package.json frontend/
 COPY worker/package.json worker/
-COPY packages/event-contracts/package.json packages/event-contracts/
 COPY packages/sdk-node/package.json packages/sdk-node/
-COPY packages/shared-config/package.json packages/shared-config/
-COPY packages/shared-types/package.json packages/shared-types/
 RUN pnpm install --frozen-lockfile --filter @integris/frontend
 
 COPY frontend frontend
