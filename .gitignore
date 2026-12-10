@@ -5,6 +5,8 @@ dist-test/
 .next/
 .turbo/
 coverage/
+test-results/
+playwright-report/
 backend/src/generated/prisma/
 .env
 .env.local

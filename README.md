@@ -38,6 +38,13 @@ pnpm --filter @integris/frontend lint
 pnpm --filter @integris/frontend build
 ```
 
+Run the browser tests with the database, Redis, the API and the worker running:
+
+```powershell
+pnpm --filter @integris/frontend exec playwright install chromium
+pnpm --filter @integris/frontend test:e2e
+```
+
 ## Backend Status
 
 The NestJS API exposes authentication (`/v1/auth`), an organization-scoped dashboard (`/v1/dashboard/summary`), integration/endpoint CRUD (`/v1/integrations`) with a provider registry (`/v1/integrations/providers`), incidents and status history (`/v1/incidents`), organization/profile/member/invitation management, API-key issuance/rotation/revocation (`/v1/api-keys`), versioned schema history (`/v1/schema-history`), and scoped, rate-limited event ingestion (`POST /v1/events/ingest`). Health/readiness and Swagger UI are available at `/v1/health`, `/v1/health/ready`, and `/docs`. Passwords are hashed with scrypt; access tokens are signed with `JWT_ACCESS_SECRET`, expire after 15 minutes, and are validated against current organization membership on each protected request. Single-use refresh tokens (`/v1/auth/refresh`) are stored as hashes and rotated on every use for up to seven days; reusing a spent token, or calling `/v1/auth/logout`, revokes that sign-in. Tenant-owned records continue to use PostgreSQL row-level security.
