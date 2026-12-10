@@ -116,6 +116,7 @@ export const createdInvitationSchema = z.object({
   expiresAt: z.string().datetime(),
   createdAt: z.string().datetime(),
   token: z.string().min(1),
+  emailSent: z.boolean(),
 });
 
 export const invitationSchema = z.object({

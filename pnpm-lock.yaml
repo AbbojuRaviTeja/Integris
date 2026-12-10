@@ -58,6 +58,9 @@ importers:
       ioredis:
         specifier: 6.1.1
         version: 6.1.1
+      nodemailer:
+        specifier: 10.6.6
+        version: 10.6.6
       pg:
         specifier: 8.23.1
         version: 8.23.1
@@ -74,6 +77,9 @@ importers:
       "@types/express":
         specifier: 5.0.6
         version: 5.0.6
+      "@types/nodemailer":
+        specifier: 8.0.2
+        version: 8.0.2
       "@types/pg":
         specifier: 8.23.1
         version: 8.23.1
@@ -2110,6 +2116,12 @@ packages:
     resolution:
       {
         integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==,
+      }
+
+  "@types/nodemailer@8.0.2":
+    resolution:
+      {
+        integrity: sha512-c7M5ox8p0nEOfbJ2E9Qcmt8/QCu/VzsiAhzBiZbvky2PhKZDHpKB3sQHBM5MEZNkCfBOaS6S9//AGPRTNB7IaA==,
       }
 
   "@types/pg@8.23.1":
@@ -5045,6 +5057,13 @@ packages:
       }
     engines: { node: ">=18" }
 
+  nodemailer@10.6.6:
+    resolution:
+      {
+        integrity: sha512-ExGtgSByaI7csV6iLLlyFGMRo8c9xvVR+p8zvnguI4/ndjIHpAiSlA3mK7G6GGzl6IkCUvdt2ibUnf4SBDOHoA==,
+      }
+    engines: { node: ">=20.0.0" }
+
   object-assign@4.1.1:
     resolution:
       {
@@ -7604,6 +7623,10 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
+  "@types/nodemailer@8.0.2":
+    dependencies:
+      "@types/node": 26.6.11
+
   "@types/pg@8.23.1":
     dependencies:
       "@types/node": 26.6.11
@@ -9453,6 +9476,8 @@ snapshots:
     optional: true
 
   node-releases@2.0.67: {}
+
+  nodemailer@10.6.6: {}
 
   object-assign@4.1.1: {}
 

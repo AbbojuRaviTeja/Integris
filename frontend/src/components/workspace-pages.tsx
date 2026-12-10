@@ -87,6 +87,8 @@ export function OrganizationSettingsPage() {
   const membersQuery = useQuery({ queryKey: queryKeys.members, queryFn: fetchMembers });
   const invitationsQuery = useQuery({ queryKey: queryKeys.invitations, queryFn: fetchInvitations });
   const [invitationUrl, setInvitationUrl] = useState<string | null>(null);
+
+  const [emailedTo, setEmailedTo] = useState<string | null>(null);
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
   const [memberToRemove, setMemberToRemove] = useState<MemberRecord | null>(null);
   const [invitationToRevoke, setInvitationToRevoke] = useState<InvitationRecord | null>(null);
@@ -113,6 +115,7 @@ export function OrganizationSettingsPage() {
     onSuccess: async (created) => {
       setInvitationUrl(`${window.location.origin}/accept-invitation?token=${encodeURIComponent(created.token)}`);
       setCopyMessage(null);
+      setEmailedTo(created.emailSent ? created.email : null);
       inviteForm.reset({ email: "", role: "DEVELOPER" });
       await queryClient.invalidateQueries({ queryKey: queryKeys.invitations });
     },
@@ -198,7 +201,7 @@ export function OrganizationSettingsPage() {
             </form>
             {invitationUrl ? (
               <div className="copy-key-box">
-                <div><strong>Invitation link</strong><br /><code>{invitationUrl}</code><p className="form-help">Share this one-time link with the invitee. Email is not sent automatically.</p></div>
+                <div><strong>Invitation link</strong><br /><code>{invitationUrl}</code><p className="form-help">{emailedTo ? `We emailed this one-time link to ${emailedTo}.` : "Share this one-time link with the invitee. No email was sent."}</p></div>
                 <button className="button button-secondary" onClick={async () => {
                   try { await navigator.clipboard.writeText(invitationUrl); setCopyMessage("Invitation link copied."); }
                   catch { setCopyMessage("Clipboard access was denied. Select and copy the link manually."); }

@@ -9,6 +9,7 @@ import { Prisma, OrganizationRole } from "../generated/prisma/client";
 import { AuthService } from "../auth/auth.service";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../database/prisma.service";
+import { MailService } from "../mail/mail.service";
 import { organizationAdministrators, requireRoles } from "../common/authorization";
 import type {
   AcceptInvitationDto,
@@ -31,6 +32,7 @@ export class WorkspaceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly authService: AuthService,
+    private readonly mail: MailService,
   ) {}
 
   async getOrganization(auth: AuthenticatedUser) {
@@ -131,7 +133,7 @@ export class WorkspaceService {
     const tokenHash = digest(token);
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    return this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+    const created = await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
       const lockKey = `${auth.organizationId}:${email}`;
       await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
       const existingMember = await transaction.membership.findFirst({
@@ -180,8 +182,22 @@ export class WorkspaceService {
           createdAt: true,
         },
       });
-      return { ...invitation, token };
+      const organization = await transaction.organization.findUniqueOrThrow({
+        where: { id: auth.organizationId },
+        select: { name: true },
+      });
+      return { invitation, organizationName: organization.name };
     });
+
+    // Sent after the transaction, so a slow mail server cannot hold the database open.
+    const emailSent = await this.mail.sendInvitation({
+      to: email,
+      organizationName: created.organizationName,
+      role: input.role,
+      token,
+      expiresAt,
+    });
+    return { ...created.invitation, token, emailSent };
   }
 
   async revokeInvitation(auth: AuthenticatedUser, invitationId: string): Promise<void> {
