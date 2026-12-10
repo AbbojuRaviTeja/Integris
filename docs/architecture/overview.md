@@ -37,6 +37,11 @@ flowchart LR
 
 The API and the worker share one codebase and run as separate processes.
 
+Two parts are optional and not shown in the diagram:
+
+- **Kafka** can carry events from the API to the worker instead of the Redis queue. See [Kafka](../system-design/kafka-architecture.md).
+- **ClickHouse** keeps a copy of events for the Analytics page. See [analytics](../system-design/clickhouse-design.md).
+
 ## How an event becomes an incident
 
 ```mermaid
@@ -89,4 +94,5 @@ An incident resolves by itself after 10 minutes without a new failure, once thre
 ## Further reading
 
 - [Database diagram](database.md)
+- [Scalability and system design](../system-design/scalability.md)
 - [Decision records](../decisions/README.md)

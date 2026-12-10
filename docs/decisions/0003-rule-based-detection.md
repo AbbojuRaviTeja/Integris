@@ -6,7 +6,7 @@ A single failed call is often a blip. Opening an incident for each one trains pe
 
 ## Decision
 
-Classify each event by status code, error type and latency. Open an incident when a kind of failure reaches a fixed threshold within five minutes. Resolve it after ten quiet minutes, once a call to that endpoint succeeds.
+Classify each event by status code, error type and latency. Open an incident when a kind of failure reaches a fixed threshold within five minutes. Resolve it after ten quiet minutes, once three calls to that endpoint have succeeded.
 
 ## Consequences
 

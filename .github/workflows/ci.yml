@@ -71,6 +71,7 @@ jobs:
         run: |
           pnpm --filter @integris/backend db:migrate:deploy
           pnpm --filter @integris/backend build
+          pnpm --filter @integris/sdk-node build
           pnpm --filter @integris/frontend build
 
       - name: Start the API, worker and web app

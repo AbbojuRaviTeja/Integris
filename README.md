@@ -16,7 +16,10 @@ Integris is an API integration failure intelligence platform that monitors third
 - [Kafka](docs/system-design/kafka-architecture.md): the optional Kafka pipeline, explained from the start
 - [Analytics](docs/system-design/clickhouse-design.md): why ClickHouse, and how events get there
 - [Caching](docs/system-design/caching.md): what is kept in Redis, and what happens without it
+- [Scalability](docs/system-design/scalability.md): each system design idea, where it is used, and what is not built
 - [Failure recovery](docs/system-design/failure-recovery.md): retries, failed events and what happens under load
+- [Tracing](docs/system-design/tracing.md): follow one request from the API to the worker
+- [Performance](docs/system-design/performance-benchmarks.md): measured speed and limits, and how to measure them yourself
 - API reference: Swagger UI at `/docs` on the running API
 - [Node.js SDK](packages/sdk-node/README.md)
 - [Failure simulator](apps/integration-simulator/README.md): try Integris against failures on demand
@@ -94,6 +97,7 @@ Run the backend tests. The unit tests need nothing running; the end-to-end tests
 
 ```powershell
 pnpm --filter @integris/backend test
+pnpm --filter @integris/sdk-node build # one end-to-end test uses the SDK
 pnpm --filter @integris/backend test:e2e
 ```
 
