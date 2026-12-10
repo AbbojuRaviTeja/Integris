@@ -19,6 +19,7 @@ x-backend: &backend
     INGEST_RATE_LIMIT_PER_MINUTE: ${INGEST_RATE_LIMIT_PER_MINUTE:-6000}
     INGEST_MAX_QUEUE_DEPTH: ${INGEST_MAX_QUEUE_DEPTH:-10000}
     WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
+    DASHBOARD_CACHE_SECONDS: ${DASHBOARD_CACHE_SECONDS:-15}
 
 services:
   postgres:
@@ -42,8 +43,16 @@ services:
   redis:
     image: redis:8
     restart: unless-stopped
-    # Keeps queued events across restarts.
-    command: ["redis-server", "--appendonly", "yes"]
+    # Keeps queued events across restarts. When memory is full, writes fail instead of
+    # queued events being thrown away.
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-256mb}
+      - --maxmemory-policy
+      - noeviction
     volumes:
       - redis_data:/data
     healthcheck:

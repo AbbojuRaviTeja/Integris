@@ -7,6 +7,7 @@ import {
 import { IncidentSeverity, IncidentStatus, IntegrationStatus } from "../generated/prisma/client";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../database/prisma.service";
+import { CacheService } from "../cache/cache.service";
 import { requireRoles, workspaceWriters } from "../common/authorization";
 import { rulesFor, type DetectionSettings } from "../detection/rules";
 import type { IncidentListQueryDto, UpdateIncidentStatusDto } from "./incidents.dto";
@@ -15,7 +16,10 @@ import { allowedTransitions } from "./lifecycle";
 
 @Injectable()
 export class IncidentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+  ) {}
 
   async list(auth: AuthenticatedUser, query: IncidentListQueryDto) {
     const search = query.search?.trim();
@@ -76,7 +80,7 @@ export class IncidentsService {
 
   async updateStatus(auth: AuthenticatedUser, incidentId: string, input: UpdateIncidentStatusDto) {
     requireRoles(auth, workspaceWriters);
-    return this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+    const result = await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
       const incident = await transaction.incident.findUnique({
         where: { id: incidentId },
         select: {
@@ -168,5 +172,7 @@ export class IncidentsService {
       });
       return updated;
     });
+    await this.cache.invalidate(auth.organizationId, "dashboard");
+    return result;
   }
 }

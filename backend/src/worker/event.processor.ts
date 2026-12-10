@@ -2,6 +2,7 @@ import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from
 import { ConfigService } from "@nestjs/config";
 import { Queue, UnrecoverableError, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
+import { CacheService } from "../cache/cache.service";
 import {
   anomalyJobName,
   defaultRedisUrl,
@@ -34,6 +35,7 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
     private readonly events: EventsService,
     private readonly config: ConfigService,
     private readonly deadLetters: DeadLetterService,
+    private readonly cache: CacheService,
   ) {}
 
   onModuleInit() {
@@ -53,7 +55,11 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
         try {
           if (job.name === recoveryJobName) {
             const { organizationId, integrationId } = job.data as RecoveryJob;
-            return await this.events.checkRecovery(organizationId, integrationId);
+            const recovery = await this.events.checkRecovery(organizationId, integrationId);
+            if (recovery.resolved.length) {
+              await this.cache.invalidate(organizationId, "dashboard");
+            }
+            return recovery;
           }
           if (job.name === anomalyJobName) {
             return await this.runAnomalyCheck(job.data as unknown as AnomalyJob);
@@ -68,6 +74,10 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
           }
           for (const check of recoveryChecks) {
             await this.scheduleRecoveryCheck(apiKey.organizationId, check);
+          }
+          // Incidents should show up at once; other numbers can wait for the cache to expire.
+          if (result.incidents.length || result.resolved.length) {
+            await this.cache.invalidate(apiKey.organizationId, "dashboard");
           }
           if (replay) {
             await this.deadLetters.markReplayed(apiKey.organizationId, batchId);
@@ -130,6 +140,9 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
       integrationId,
       periodEnd,
     );
+    if (result.opened.length || result.resolved.length) {
+      await this.cache.invalidate(organizationId, "dashboard");
+    }
     // Check the next period too, so that traffic stopping altogether is noticed.
     if (periodMinutes) {
       await this.scheduleAnomalyCheck({

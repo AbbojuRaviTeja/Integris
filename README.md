@@ -13,6 +13,7 @@ Integris is an API integration failure intelligence platform that monitors third
 - [Incident correlation](docs/system-design/incident-correlation.md): how failures become one incident, and its stages
 - [Anomaly detection](docs/system-design/anomaly-detection.md): noticing what is unusual for you
 - [Schema detection](docs/system-design/schema-detection.md): how changed API responses are noticed
+- [Caching](docs/system-design/caching.md): what is kept in Redis, and what happens without it
 - [Failure recovery](docs/system-design/failure-recovery.md): retries, failed events and what happens under load
 - API reference: Swagger UI at `/docs` on the running API
 - [Node.js SDK](packages/sdk-node/README.md)

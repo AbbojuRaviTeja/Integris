@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { ConfigService } from "@nestjs/config";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
+import { CacheService } from "../cache/cache.service";
 import { PrismaService } from "../database/prisma.service";
 import {
   defaultRedisUrl,
@@ -26,6 +27,7 @@ import type { ApiKeyPrincipal } from "./events.types";
 const defaultEventsPerMinute = 6000;
 /** Batches allowed to wait for the worker before new ones are turned away. */
 const defaultMaxQueueDepth = 10_000;
+const integrationIdsCacheSeconds = 60;
 
 /** Checks incoming events and hands them to the worker through the Redis queue. */
 @Injectable()
@@ -38,6 +40,7 @@ export class EventIngestionService implements OnModuleDestroy {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
     config: ConfigService,
   ) {
     this.eventsPerMinute = Number(
@@ -126,12 +129,33 @@ export class EventIngestionService implements OnModuleDestroy {
         "Event timestamps cannot be more than five minutes in the future.",
       );
     }
-    const found = await this.prisma.withOrganization(apiKey.organizationId, (transaction) =>
-      transaction.integration.count({ where: { id: { in: integrationIds } } }),
-    );
-    if (found !== integrationIds.length) {
+    if (!(await this.allInWorkspace(apiKey.organizationId, integrationIds))) {
       throw new BadRequestException("One or more integration IDs are not in this workspace.");
     }
+  }
+
+  /** Asked on every request, so the workspace's integration IDs are cached. */
+  private async allInWorkspace(organizationId: string, integrationIds: string[]): Promise<boolean> {
+    const known = new Set(
+      await this.cache.remember(
+        organizationId,
+        "integrations",
+        "ids",
+        integrationIdsCacheSeconds,
+        async () => {
+          const rows = await this.prisma.withOrganization(organizationId, (transaction) =>
+            transaction.integration.findMany({ select: { id: true } }),
+          );
+          return rows.map((row) => row.id);
+        },
+      ),
+    );
+    if (integrationIds.every((id) => known.has(id))) return true;
+    // The cache may be behind, so only the database can say no.
+    const found = await this.prisma.withOrganization(organizationId, (transaction) =>
+      transaction.integration.count({ where: { id: { in: integrationIds } } }),
+    );
+    return found === integrationIds.length;
   }
 
   /** Fixed one-minute window per API key, counted in events. */

@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "../generated/prisma/client";
 import { Environment } from "../generated/prisma/client";
+import { CacheService } from "../cache/cache.service";
 import { PrismaService } from "../database/prisma.service";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { requireRoles, workspaceWriters } from "../common/authorization";
@@ -29,7 +30,10 @@ function isUniqueConstraint(error: unknown): boolean {
 
 @Injectable()
 export class IntegrationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+  ) {}
 
   async list(auth: AuthenticatedUser, environment?: Environment) {
     return this.listForOrganization(auth.organizationId, environment);
@@ -102,7 +106,7 @@ export class IntegrationsService {
   async create(auth: AuthenticatedUser, input: CreateIntegrationDto) {
     requireRoles(auth, workspaceWriters);
     try {
-      return await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+      return await this.change(auth.organizationId, async (transaction) => {
         const monitoringEnabled = input.monitoringEnabled ?? true;
         const integration = await transaction.integration.create({
           data: {
@@ -129,7 +133,7 @@ export class IntegrationsService {
   async update(auth: AuthenticatedUser, integrationId: string, input: UpdateIntegrationDto) {
     requireRoles(auth, workspaceWriters);
     try {
-      return await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+      return await this.change(auth.organizationId, async (transaction) => {
         const existing = await transaction.integration.findUnique({ where: { id: integrationId } });
         if (!existing) {
           throw new NotFoundException("Integration not found.");
@@ -164,7 +168,7 @@ export class IntegrationsService {
 
   async remove(auth: AuthenticatedUser, integrationId: string): Promise<void> {
     requireRoles(auth, workspaceWriters);
-    await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+    await this.change(auth.organizationId, async (transaction) => {
       const result = await transaction.integration.deleteMany({ where: { id: integrationId } });
       if (result.count === 0) {
         throw new NotFoundException("Integration not found.");
@@ -175,7 +179,7 @@ export class IntegrationsService {
   async addEndpoint(auth: AuthenticatedUser, integrationId: string, input: IntegrationEndpointDto) {
     requireRoles(auth, workspaceWriters);
     try {
-      return await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+      return await this.change(auth.organizationId, async (transaction) => {
         await this.requireIntegration(transaction, integrationId);
         const endpoint = await transaction.apiEndpoint.create({
           data: {
@@ -210,7 +214,7 @@ export class IntegrationsService {
   ) {
     requireRoles(auth, workspaceWriters);
     try {
-      return await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+      return await this.change(auth.organizationId, async (transaction) => {
         await this.requireIntegration(transaction, integrationId);
         const result = await transaction.apiEndpoint.updateMany({
           where: { id: endpointId, integrationId },
@@ -244,7 +248,7 @@ export class IntegrationsService {
 
   async removeEndpoint(auth: AuthenticatedUser, integrationId: string, endpointId: string) {
     requireRoles(auth, workspaceWriters);
-    await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+    await this.change(auth.organizationId, async (transaction) => {
       await this.requireIntegration(transaction, integrationId);
       const result = await transaction.apiEndpoint.deleteMany({
         where: { id: endpointId, integrationId },
@@ -269,6 +273,17 @@ export class IntegrationsService {
         take: 200,
       }),
     );
+  }
+
+  /** Writes in one transaction, then drops cached data that the write made out of date. */
+  private async change<T>(
+    organizationId: string,
+    work: (transaction: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    const result = await this.prisma.withOrganization(organizationId, work);
+    // Only after the commit: earlier, a reader could cache the old data again.
+    await this.cache.invalidate(organizationId, "integrations", "dashboard");
+    return result;
   }
 
   private async requireIntegration(

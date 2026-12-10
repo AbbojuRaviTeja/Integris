@@ -1,4 +1,6 @@
 import { Injectable } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { CacheService } from "../cache/cache.service";
 import { Environment, IncidentStatus, IntegrationStatus } from "../generated/prisma/client";
 import { PrismaService } from "../database/prisma.service";
 import type { AuthenticatedUser } from "../auth/auth.types";
@@ -37,9 +39,23 @@ function percentage(numerator: number, denominator: number): number | null {
   return denominator === 0 ? null : Number(((numerator / denominator) * 100).toFixed(2));
 }
 
+/** How out of date the dashboard's numbers may be. */
+const defaultCacheSeconds = 15;
+
 @Injectable()
 export class DashboardService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly cacheSeconds: number;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+    config: ConfigService,
+  ) {
+    this.cacheSeconds = Number(config.get("DASHBOARD_CACHE_SECONDS", defaultCacheSeconds));
+    if (!Number.isInteger(this.cacheSeconds) || this.cacheSeconds < 0) {
+      throw new Error("DASHBOARD_CACHE_SECONDS must be zero or a positive integer.");
+    }
+  }
 
   async getSummary(
     auth: AuthenticatedUser,
@@ -47,12 +63,26 @@ export class DashboardService {
   ) {
     const environment = query.environment ?? Environment.PRODUCTION;
     const range = query.range ?? "24h";
+    return this.cache.remember(
+      auth.organizationId,
+      "dashboard",
+      `${environment}:${range}`,
+      this.cacheSeconds,
+      () => this.buildSummary(auth.organizationId, environment, range),
+    );
+  }
+
+  private async buildSummary(
+    organizationId: string,
+    environment: Environment,
+    range: "24h" | "7d" | "30d",
+  ) {
     const since = new Date(Date.now() - rangeMilliseconds[range]);
     const bucketUnit = range === "24h" ? "hour" : "day";
 
-    return this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+    return this.prisma.withOrganization(organizationId, async (transaction) => {
       const organization = await transaction.organization.findUniqueOrThrow({
-        where: { id: auth.organizationId },
+        where: { id: organizationId },
         select: { id: true, name: true, slug: true },
       });
       const integrations = await transaction.integration.findMany({
