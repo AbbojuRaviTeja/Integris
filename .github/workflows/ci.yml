@@ -88,6 +88,20 @@ jobs:
           pnpm --filter @integris/frontend exec playwright install --with-deps chromium
           pnpm --filter @integris/frontend test:e2e
 
+      # The same API tests, with events carried by Kafka instead of Redis.
+      - name: API tests through Kafka
+        env:
+          EVENT_PIPELINE: kafka
+        run: |
+          docker compose --profile kafka up -d --wait redpanda
+          pkill -f 'node dist/main.js'
+          pkill -f 'node dist/worker.js'
+          timeout 30 bash -c 'while curl -sf -o /dev/null http://localhost:3001/v1/health; do sleep 1; done'
+          (cd backend && nohup node dist/main.js > ../api.log 2>&1 &)
+          (cd backend && nohup node dist/worker.js > ../worker.log 2>&1 &)
+          timeout 90 bash -c 'until curl -sf http://localhost:3001/v1/health/ready; do sleep 2; done'
+          pnpm --filter @integris/backend test:e2e
+
       - name: Show server logs
         if: failure()
         run: tail -n 100 api.log worker.log web.log

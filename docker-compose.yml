@@ -20,6 +20,31 @@ services:
     volumes:
       - redis_data:/data
 
+  # Kafka-compatible broker, only needed with EVENT_PIPELINE=kafka:
+  #   docker compose --profile kafka up -d
+  redpanda:
+    image: redpandadata/redpanda:v26.2.8
+    profiles: ["kafka"]
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --kafka-addr=PLAINTEXT://0.0.0.0:19092
+      # An IPv4 address: "localhost" would make clients try IPv6 first and wait.
+      - --advertise-kafka-addr=PLAINTEXT://127.0.0.1:19092
+    ports:
+      - "127.0.0.1:19092:19092"
+    mem_limit: 768m
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health", "--exit-when-healthy", "-X", "brokers=localhost:19092"]
+      interval: 3s
+      retries: 40
+
 volumes:
   postgres_data:
   redis_data:
+  redpanda_data:

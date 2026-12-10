@@ -8,6 +8,7 @@ import {
 } from "../generated/prisma/client";
 import { rulesFor, type DetectionSettings } from "../detection/rules";
 import { higher, reopenWindowMs, severityFor } from "../incidents/lifecycle";
+import { announceIncident } from "../kafka/outbox";
 import { recoveryQuietMs, targetKey } from "./failure-rules";
 
 /** Serialises changes to one failure group across concurrent workers. */
@@ -143,6 +144,7 @@ export async function createOrReopenIncident(
     incident.lastSeenAt,
     incident.severity,
   );
+  await announceIncident(transaction, id, previous ? "reopened" : "opened");
   return id;
 }
 
@@ -289,6 +291,7 @@ export async function resolveRecoveredIncidents(
         toStatus: IncidentStatus.RESOLVED,
       },
     });
+    await announceIncident(transaction, candidate.id, "resolved");
     resolved.push(candidate.id);
   }
   return resolved;

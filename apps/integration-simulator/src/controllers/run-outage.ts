@@ -4,14 +4,19 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { IntegrisClient } from "@integris/sdk-node";
 import type { Target } from "./run-scenario";
 
-export const services = ["database", "redis"] as const;
+export const services = ["database", "redis", "kafka"] as const;
 export type Service = (typeof services)[number];
 
-const containers: Record<Service, string> = { database: "postgres", redis: "redis" };
+const containers: Record<Service, string> = {
+  database: "postgres",
+  redis: "redis",
+  kafka: "redpanda",
+};
 const repository = resolve(__dirname, "../../../..");
 
 function compose(action: "stop" | "start", service: Service): void {
-  execFileSync("docker", ["compose", action, containers[service]], {
+  // The profile makes the optional Kafka service visible to Compose.
+  execFileSync("docker", ["compose", "--profile", "kafka", action, containers[service]], {
     cwd: repository,
     stdio: "ignore",
   });

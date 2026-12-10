@@ -51,6 +51,19 @@ async function createWorkspace() {
   return { email, password, token, integrationId: integration.body.id, apiKey: apiKey.body.key };
 }
 
+const usingKafka = process.env.EVENT_PIPELINE === "kafka";
+
+/** Resolves once the Kafka consumers have finished every message sent so far. */
+async function drainKafka() {
+  const deadline = Date.now() + 40_000;
+  while (Date.now() < deadline) {
+    const { body } = await call("GET", "/health/pipeline");
+    if (body.consumers > 0 && body.lag === 0) return;
+    await sleep(200);
+  }
+  throw new Error("The consumers did not process the queued events. Is the worker running?");
+}
+
 function openQueue() {
   const connection = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
     maxRetriesPerRequest: null,
@@ -59,6 +72,7 @@ function openQueue() {
   return {
     /** Resolves once the worker has no events left to process. */
     async drain() {
+      if (usingKafka) await drainKafka();
       const deadline = Date.now() + 20_000;
       while (Date.now() < deadline) {
         const counts = await queue.getJobCounts("waiting", "active", "prioritized");
@@ -74,4 +88,4 @@ function openQueue() {
   };
 }
 
-module.exports = { call, createWorkspace, openQueue, password };
+module.exports = { call, createWorkspace, openQueue, password, usingKafka };

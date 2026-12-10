@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { PrismaModule } from "./database/prisma.module";
 import { CacheModule } from "./cache/cache.module";
+import { KafkaModule } from "./kafka/kafka.module";
 import { AuthModule } from "./auth/auth.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { HealthModule } from "./health/health.module";
@@ -17,6 +18,7 @@ import { ResponseSchemasModule } from "./schemas/response-schemas.module";
     ConfigModule.forRoot({ isGlobal: true, envFilePath: ["../.env", ".env"] }),
     PrismaModule,
     CacheModule,
+    KafkaModule,
     AuthModule,
     DashboardModule,
     IntegrationsModule,

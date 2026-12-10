@@ -6,6 +6,7 @@ import {
 } from "../generated/prisma/client";
 import { rulesFor, type AnomalyRule, type DetectionSettings } from "../detection/rules";
 import { lockIncidentGroup, openOrTouchIncident } from "../events/incident-state";
+import { announceIncident } from "../kafka/outbox";
 import { findAnomaly, type Anomaly, type Metric } from "./statistics";
 
 /** How many earlier periods the baseline is worked out from, at most. */
@@ -209,6 +210,7 @@ async function resolveAnomaly(
       toStatus: IncidentStatus.RESOLVED,
     },
   });
+  await announceIncident(transaction, open.id, "resolved");
   return open.id;
 }
 

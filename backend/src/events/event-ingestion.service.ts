@@ -14,6 +14,9 @@ import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { CacheService } from "../cache/cache.service";
 import { PrismaService } from "../database/prisma.service";
+import { batchesByIntegration, batchMessage } from "../kafka/batch-message";
+import { KafkaService } from "../kafka/kafka.service";
+import { topics, usingKafka } from "../kafka/topics";
 import {
   defaultRedisUrl,
   eventQueueName,
@@ -29,7 +32,10 @@ const defaultEventsPerMinute = 6000;
 const defaultMaxQueueDepth = 10_000;
 const integrationIdsCacheSeconds = 60;
 
-/** Checks incoming events and hands them to the worker through the Redis queue. */
+/**
+ * Checks incoming events and hands them to the worker, through the Redis queue or, when
+ * switched on, through Kafka.
+ */
 @Injectable()
 export class EventIngestionService implements OnModuleDestroy {
   private readonly logger = new Logger(EventIngestionService.name);
@@ -41,6 +47,7 @@ export class EventIngestionService implements OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
+    private readonly kafka: KafkaService,
     config: ConfigService,
   ) {
     this.eventsPerMinute = Number(
@@ -74,15 +81,23 @@ export class EventIngestionService implements OnModuleDestroy {
   async accept(apiKey: ApiKeyPrincipal, events: IngestEventDto[]) {
     await this.validate(apiKey, events);
     const receivedAt = new Date().toISOString();
+    // Stamp now, so time spent waiting in the queue does not shift the event.
+    const stamped = events.map((event) => ({
+      ...event,
+      timestamp: event.timestamp ?? receivedAt,
+    }));
     await this.whileQueueIsAvailable(async () => {
-      await this.refuseWhenOverloaded();
+      // Kafka keeps its backlog on disk, so only the Redis queue needs a depth limit.
+      if (!usingKafka()) await this.refuseWhenOverloaded();
       await this.enforceRateLimit(apiKey.id, events.length);
-      await this.queue.add(ingestJobName, {
-        batchId: randomUUID(),
-        apiKey,
-        // Stamp now, so time spent waiting in the queue does not shift the event.
-        events: events.map((event) => ({ ...event, timestamp: event.timestamp ?? receivedAt })),
-      });
+      if (usingKafka()) {
+        await this.kafka.publish(
+          topics.events,
+          batchesByIntegration(apiKey, stamped).map(batchMessage),
+        );
+      } else {
+        await this.queue.add(ingestJobName, { batchId: randomUUID(), apiKey, events: stamped });
+      }
     });
     return { queued: events.length };
   }
@@ -90,7 +105,9 @@ export class EventIngestionService implements OnModuleDestroy {
   /** Queues a failed batch again. It skips the rate limit, which it already passed once. */
   async replay(job: IngestJob): Promise<void> {
     await this.whileQueueIsAvailable(async () => {
-      await this.queue.add(ingestJobName, { ...job, replay: true });
+      const again = { ...job, replay: true };
+      if (usingKafka()) await this.kafka.publish(topics.events, [batchMessage(again)]);
+      else await this.queue.add(ingestJobName, again);
     });
   }
 

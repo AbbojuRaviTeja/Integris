@@ -8,6 +8,7 @@ import { IncidentSeverity, IncidentStatus, IntegrationStatus } from "../generate
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../database/prisma.service";
 import { CacheService } from "../cache/cache.service";
+import { announceIncident } from "../kafka/outbox";
 import { requireRoles, workspaceWriters } from "../common/authorization";
 import { rulesFor, type DetectionSettings } from "../detection/rules";
 import type { IncidentListQueryDto, UpdateIncidentStatusDto } from "./incidents.dto";
@@ -170,6 +171,15 @@ export class IncidentsService {
         where: { id: incident.integrationId },
         data: { status: integrationStatus, updatedAt: new Date() },
       });
+      await announceIncident(
+        transaction,
+        incident.id,
+        input.status === IncidentStatus.RESOLVED
+          ? "resolved"
+          : input.status === IncidentStatus.REOPENED
+            ? "reopened"
+            : "status_changed",
+      );
       return updated;
     });
     await this.cache.invalidate(auth.organizationId, "dashboard");

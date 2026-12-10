@@ -20,15 +20,28 @@ export class DeadLetterService {
   async keepIfFinished(job: Job<IngestJob>): Promise<void> {
     try {
       if ((await job.getState()) !== "failed") return;
-      const { apiKey, events } = job.data;
       // Jobs queued by an older version have no batch ID.
-      const id = job.data.batchId ?? randomUUID();
-      const outcome = {
-        reason: job.failedReason || "Processing failed unexpectedly.",
-        attempts: job.attemptsMade,
-        status: "FAILED" as const,
-        failedAt: new Date(job.finishedOn ?? Date.now()),
-      };
+      await this.keep(
+        { ...job.data, batchId: job.data.batchId ?? randomUUID() },
+        {
+          reason: job.failedReason || "Processing failed unexpectedly.",
+          attempts: job.attemptsMade,
+          failedAt: new Date(job.finishedOn ?? Date.now()),
+        },
+      );
+      await job.remove();
+    } catch (error) {
+      this.logger.error(`Could not keep failed job ${job.id}; will retry: ${String(error)}`);
+    }
+  }
+
+  /** Saves a batch to the failed batches table. Saving it twice is harmless. */
+  async keep(
+    { batchId: id, apiKey, events }: IngestJob,
+    failure: { reason: string; attempts: number; failedAt: Date },
+  ): Promise<void> {
+    const outcome = { ...failure, status: "FAILED" as const };
+    try {
       await this.prisma.withOrganization(apiKey.organizationId, (transaction) =>
         transaction.failedBatch.upsert({
           where: { id },
@@ -44,16 +57,14 @@ export class DeadLetterService {
           update: outcome,
         }),
       );
-      await job.remove();
       this.logger.warn(`Kept failed batch ${id} (${events.length} events): ${outcome.reason}`);
     } catch (error) {
       // The workspace no longer exists, so there is nobody to keep this for.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
-        await job.remove();
-        this.logger.warn(`Discarded failed job ${job.id}: its workspace no longer exists.`);
+        this.logger.warn(`Discarded failed batch ${id}: its workspace no longer exists.`);
         return;
       }
-      this.logger.error(`Could not keep failed job ${job.id}; will retry: ${String(error)}`);
+      throw error;
     }
   }
 

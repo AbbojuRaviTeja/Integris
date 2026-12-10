@@ -7,7 +7,7 @@ const usage = `Usage:
   simulate list               Show the scenarios
   simulate run <name|all>     Run a scenario and report it to Integris
   simulate serve              Serve the fake provider on port 4010
-  simulate outage <service>   Stop the local database or redis while reporting events
+  simulate outage <service>   Stop the local database, redis or kafka while reporting events
 
 \`run\` and \`outage\` need INTEGRIS_API_KEY and INTEGRIS_INTEGRATION_ID.
 INTEGRIS_URL defaults to http://localhost:3001.`;

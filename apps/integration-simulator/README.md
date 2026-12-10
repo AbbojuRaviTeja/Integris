@@ -41,9 +41,12 @@ These stop a service from the local `docker compose` setup for a few seconds whi
 ```powershell
 pnpm --filter @integris/integration-simulator simulate outage database
 pnpm --filter @integris/integration-simulator simulate outage redis
+pnpm --filter @integris/integration-simulator simulate outage kafka   # needs EVENT_PIPELINE=kafka
 ```
 
 To try a worker crash, stop the worker with Ctrl+C, run any scenario, then start the worker again: the events are processed then.
+
+With `EVENT_PIPELINE=kafka` this is a consumer interruption. While the worker is stopped, <http://localhost:3001/v1/health/pipeline> shows `consumers: 0` and a growing `lag`. Start the worker and the lag returns to 0.
 
 ## Over HTTP
 

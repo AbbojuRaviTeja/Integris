@@ -110,6 +110,7 @@ model Organization {
   refreshTokens         RefreshToken[]
   failedBatches         FailedBatch[]
   responseSchemas       ResponseSchema[]
+  outboxMessages OutboxMessage[]
 
   @@map("organizations")
 }
@@ -290,6 +291,18 @@ model FailedBatch {
 
   @@index([organizationId, failedAt])
   @@map("failed_batches")
+}
+
+model OutboxMessage {
+  id             BigInt       @id @default(autoincrement())
+  organizationId String       @map("organization_id") @db.Uuid
+  topic          String
+  key            String
+  payload        Json
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("outbox_messages")
 }
 
 model ApiEvent {

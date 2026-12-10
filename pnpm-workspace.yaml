@@ -4,3 +4,7 @@ packages:
   - "worker"
   - "packages/*"
   - "apps/*"
+
+# Downloads the prebuilt native Kafka library when installing.
+onlyBuiltDependencies:
+  - "@confluentinc/kafka-javascript"

@@ -64,25 +64,7 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
           if (job.name === anomalyJobName) {
             return await this.runAnomalyCheck(job.data as unknown as AnomalyJob);
           }
-          const { apiKey, events, batchId, replay } = job.data as IngestJob;
-          const { recoveryChecks, anomalyChecks, ...result } = await this.events.ingest(
-            apiKey,
-            events,
-          );
-          for (const check of anomalyChecks) {
-            await this.scheduleAnomalyCheck({ organizationId: apiKey.organizationId, ...check });
-          }
-          for (const check of recoveryChecks) {
-            await this.scheduleRecoveryCheck(apiKey.organizationId, check);
-          }
-          // Incidents should show up at once; other numbers can wait for the cache to expire.
-          if (result.incidents.length || result.resolved.length) {
-            await this.cache.invalidate(apiKey.organizationId, "dashboard");
-          }
-          if (replay) {
-            await this.deadLetters.markReplayed(apiKey.organizationId, batchId);
-          }
-          return result;
+          return await this.processBatch(job.data as IngestJob);
         } catch (error) {
           // A rejected batch (for example, a deleted integration) will never succeed.
           if (error instanceof HttpException && error.getStatus() < 500) {
@@ -109,6 +91,28 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
     this.timer = setInterval(() => void this.everyMinute(), minuteMs);
     void this.everyMinute();
     this.logger.log("Waiting for events.");
+  }
+
+  /**
+   * Stores one batch and does everything that follows from it. Used for batches from both
+   * the Redis queue and Kafka. Safe to run again.
+   */
+  async processBatch({ apiKey, events, batchId, replay }: IngestJob) {
+    const { recoveryChecks, anomalyChecks, ...result } = await this.events.ingest(apiKey, events);
+    for (const check of anomalyChecks) {
+      await this.scheduleAnomalyCheck({ organizationId: apiKey.organizationId, ...check });
+    }
+    for (const check of recoveryChecks) {
+      await this.scheduleRecoveryCheck(apiKey.organizationId, check);
+    }
+    // Incidents should show up at once; other numbers can wait for the cache to expire.
+    if (result.incidents.length || result.resolved.length) {
+      await this.cache.invalidate(apiKey.organizationId, "dashboard");
+    }
+    if (replay) {
+      await this.deadLetters.markReplayed(apiKey.organizationId, batchId);
+    }
+    return result;
   }
 
   async onModuleDestroy() {
