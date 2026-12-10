@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Type check, lint, unit tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Backend
+        run: |
+          pnpm --filter @integris/backend typecheck
+          pnpm --filter @integris/backend test
+          pnpm --filter @integris/backend build
+
+      - name: SDK
+        run: pnpm --filter @integris/sdk-node test
+
+      - name: Frontend
+        run: |
+          pnpm --filter @integris/frontend typecheck
+          pnpm --filter @integris/frontend lint
+          pnpm --filter @integris/frontend build
+
+  end-to-end:
+    name: End-to-end and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Throwaway credentials for the containers that exist only during this run.
+      - name: Create the environment file
+        run: |
+          sed -e "s/replace-with-app-password/ci-app-password/g" \
+              -e "s/replace-with-migration-password/ci-migration-password/g" \
+              -e "s/^JWT_ACCESS_SECRET=.*/JWT_ACCESS_SECRET=$(openssl rand -hex 32)/" \
+              .env.example > .env
+
+      - name: Start PostgreSQL and Redis
+        run: |
+          docker compose up -d postgres redis
+          # Connecting over TCP succeeds only after first-time setup has finished.
+          timeout 90 bash -c 'until docker compose exec -T postgres pg_isready -h 127.0.0.1 -q; do sleep 2; done'
+
+      - name: Migrate and build
+        run: |
+          pnpm --filter @integris/backend db:migrate:deploy
+          pnpm --filter @integris/backend build
+          pnpm --filter @integris/frontend build
+
+      - name: Start the API, worker and web app
+        run: |
+          (cd backend && nohup node dist/main.js > ../api.log 2>&1 &)
+          (cd backend && nohup node dist/worker.js > ../worker.log 2>&1 &)
+          (cd frontend && nohup pnpm start > ../web.log 2>&1 &)
+          timeout 90 bash -c 'until curl -sf http://localhost:3001/v1/health/ready && curl -sf -o /dev/null http://localhost:3000/login; do sleep 2; done'
+
+      - name: API tests
+        run: pnpm --filter @integris/backend test:e2e
+
+      - name: Browser tests
+        run: |
+          pnpm --filter @integris/frontend exec playwright install --with-deps chromium
+          pnpm --filter @integris/frontend test:e2e
+
+      - name: Show server logs
+        if: failure()
+        run: tail -n 100 api.log worker.log web.log
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: frontend/test-results
+          if-no-files-found: ignore
