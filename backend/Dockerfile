@@ -39,7 +39,10 @@ COPY --from=production-dependencies /app/packages packages
 COPY --from=build /app/backend/dist backend/dist
 # The certificate authority that signs the managed database's certificates, so connections to it
 # are encrypted and also checked (the public bundle is published by AWS).
-ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /app/certs/rds-ca.pem
+ADD https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /app/certs/rds-ca.pem
+# Readable by the unprivileged user the program runs as. Set here rather than with ADD --chmod,
+# which some builders ignore, leaving the file readable by root only.
+RUN chmod 755 /app/certs && chmod 644 /app/certs/rds-ca.pem
 ENV NODE_EXTRA_CA_CERTS=/app/certs/rds-ca.pem
 # For `prisma migrate deploy`, run as a separate step before a release (see docs/deployment).
 COPY backend/prisma backend/prisma
