@@ -2,7 +2,7 @@
 #   docker build -f frontend/Dockerfile -t integris-frontend .
 # Two stages: the final image has the built app and its runtime packages, not the compiler or sources.
 
-FROM node:24-slim AS base
+FROM node:26-slim AS base
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /app
