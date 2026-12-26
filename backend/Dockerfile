@@ -4,7 +4,7 @@
 # Three stages, so the final image holds only what runs: no compiler, no test tools, no source,
 # and no secrets (all settings arrive as environment variables when the container starts).
 
-FROM node:24-slim AS base
+FROM node:26-slim AS base
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
