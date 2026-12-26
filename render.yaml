@@ -1,4 +1,4 @@
-# Render Blueprint: the Integris API, its worker, PostgreSQL and Redis.
+# Render Blueprint: the Integris API, PostgreSQL and Redis, on free plans.
 # In the Render dashboard: New > Blueprint, pick this repository, then fill in the values
 # marked "sync: false" when asked. The web app itself runs on Vercel and calls the API at
 # the address Render gives the integris-api service.
@@ -79,18 +79,10 @@ services:
       - fromGroup: integris-secrets
     autoDeployTrigger: commit
 
-  - type: worker
-    name: integris-worker
-    runtime: node
-    plan: starter # Render has no free background workers.
-    region: singapore
-    buildCommand: *build
-    startCommand: >-
-      cd backend &&
-      export DATABASE_URL="$(node scripts/render-database-url.js)" &&
-      node dist/worker.js
-    envVars: *env
-    autoDeployTrigger: commit
+  # The worker (event processing and alerts) is left out to stay on Render's free plans,
+  # which have no background workers. To add it, append a service of type worker with the
+  # same build command, envVars and plan starter, started with:
+  #   cd backend && export DATABASE_URL="$(node scripts/render-database-url.js)" && node dist/worker.js
 
 envVarGroups:
   - name: integris-secrets
