@@ -4,7 +4,7 @@ export const providerSchema = z.object({ name: z.string(), category: z.string() 
 
 export const environmentCodeSchema = z.enum(["DEVELOPMENT", "STAGING", "PRODUCTION"]);
 export const organizationRoleSchema = z.enum(["OWNER", "ADMIN", "DEVELOPER", "VIEWER"]);
-export const integrationStatusSchema = z.enum(["HEALTHY", "DEGRADED", "FAILING", "DISABLED"]);
+export const integrationStatusSchema = z.enum(["HEALTHY", "DEGRADED", "FAILING", "DISABLED", "NO_DATA"]);
 export const incidentStatusSchema = z.enum(["DETECTED", "INVESTIGATING", "IDENTIFIED", "RESOLVED", "REOPENED"]);
 
 export type IncidentStage = z.infer<typeof incidentStatusSchema>;

@@ -1,4 +1,5 @@
 import type { Prisma } from "../generated/prisma/client";
+import { queueNotifications } from "../notifications/enqueue";
 import { partitionKey } from "./batch-message";
 import { topics, usingKafka } from "./topics";
 
@@ -14,6 +15,7 @@ export async function announceIncident(
   incidentId: string,
   change: IncidentChange,
 ): Promise<void> {
+  await queueNotifications(transaction, incidentId, change);
   if (!usingKafka()) return;
   const incident = await transaction.incident.findUniqueOrThrow({
     where: { id: incidentId },

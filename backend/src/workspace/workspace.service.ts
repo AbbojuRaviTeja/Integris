@@ -1,13 +1,18 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
 import { createHash, randomBytes } from "node:crypto";
 import { Prisma, OrganizationRole } from "../generated/prisma/client";
 import { AuthService } from "../auth/auth.service";
 import type { AuthenticatedUser } from "../auth/auth.types";
+import { verifyPassword } from "../auth/password";
+import { UsageService } from "../billing/usage.service";
+import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { MailService } from "../mail/mail.service";
 import { organizationAdministrators, requireRoles } from "../common/authorization";
@@ -29,11 +34,32 @@ function digest(value: string): string {
 
 @Injectable()
 export class WorkspaceService {
+  private readonly logger = new Logger(WorkspaceService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly authService: AuthService,
     private readonly mail: MailService,
+    private readonly audit: AuditService,
+    private readonly usage: UsageService,
   ) {}
+
+  private record(
+    auth: AuthenticatedUser,
+    action: string,
+    resourceType: string,
+    resourceId?: string,
+    details?: Record<string, string | number | boolean | null>,
+  ) {
+    return this.audit.record({
+      organizationId: auth.organizationId,
+      actorId: auth.userId,
+      action,
+      resourceType,
+      resourceId,
+      details,
+    });
+  }
 
   async getOrganization(auth: AuthenticatedUser) {
     return this.prisma.withOrganization(auth.organizationId, (transaction) =>
@@ -47,19 +73,96 @@ export class WorkspaceService {
   async updateOrganization(auth: AuthenticatedUser, input: UpdateOrganizationDto) {
     requireRoles(auth, organizationAdministrators);
     try {
-      return await this.prisma.withOrganization(auth.organizationId, (transaction) =>
+      const updated = await this.prisma.withOrganization(auth.organizationId, (transaction) =>
         transaction.organization.update({
           where: { id: auth.organizationId },
           data: { name: input.name.trim(), slug: input.slug.trim() },
           select: { id: true, name: true, slug: true, createdAt: true },
         }),
       );
+      await this.record(auth, "organization.updated", "organization", auth.organizationId);
+      return updated;
     } catch (error) {
       if (isUniqueConstraint(error)) {
         throw new ConflictException("This workspace slug is already in use.");
       }
       throw error;
     }
+  }
+
+  /**
+   * Deletes the workspace with all its integrations, events, incidents, keys and history,
+   * and the accounts of people who belonged to no other workspace. Only the owner may do it,
+   * and must give their password and the workspace name, so a stolen session or a slip of the
+   * mouse is not enough.
+   */
+  async deleteOrganization(
+    auth: AuthenticatedUser,
+    input: { password: string; confirmName: string },
+  ): Promise<void> {
+    requireRoles(auth, ["OWNER"]);
+    const owner = await this.prisma.user.findUnique({
+      where: { id: auth.userId },
+      select: { passwordHash: true },
+    });
+    if (!owner || !(await verifyPassword(input.password, owner.passwordHash))) {
+      throw new ForbiddenException("The password is not correct.");
+    }
+    const memberIds = await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+      const organization = await transaction.organization.findUniqueOrThrow({
+        where: { id: auth.organizationId },
+        select: { name: true },
+      });
+      if (input.confirmName.trim() !== organization.name) {
+        throw new BadRequestException("The workspace name does not match.");
+      }
+      const members = await transaction.membership.findMany({ select: { userId: true } });
+      // Everything that belongs to the workspace goes with it (foreign keys cascade).
+      await transaction.organization.delete({ where: { id: auth.organizationId } });
+      return members.map((member) => member.userId);
+    });
+    // People who belonged only to this workspace have nothing left to sign in to.
+    for (const userId of memberIds) {
+      await this.prisma.withUser(userId, async (transaction) => {
+        const remaining = await transaction.membership.count({ where: { userId } });
+        if (remaining === 0) await transaction.user.delete({ where: { id: userId } });
+      });
+    }
+    this.logger.warn(`Workspace ${auth.organizationId} was deleted by its owner.`);
+  }
+
+  /** Hands the workspace to another member. There is always exactly one owner. */
+  async transferOwnership(
+    auth: AuthenticatedUser,
+    input: { userId: string; password: string },
+  ): Promise<void> {
+    requireRoles(auth, ["OWNER"]);
+    if (input.userId === auth.userId) {
+      throw new BadRequestException("Choose another member.");
+    }
+    const owner = await this.prisma.user.findUnique({
+      where: { id: auth.userId },
+      select: { passwordHash: true },
+    });
+    if (!owner || !(await verifyPassword(input.password, owner.passwordHash))) {
+      throw new ForbiddenException("The password is not correct.");
+    }
+    await this.prisma.withOrganization(auth.organizationId, async (transaction) => {
+      const target = await transaction.membership.findUnique({
+        where: { organizationId_userId: { organizationId: auth.organizationId, userId: input.userId } },
+        select: { role: true },
+      });
+      if (!target) throw new NotFoundException("Workspace member not found.");
+      await transaction.membership.update({
+        where: { organizationId_userId: { organizationId: auth.organizationId, userId: input.userId } },
+        data: { role: OrganizationRole.OWNER },
+      });
+      await transaction.membership.update({
+        where: { organizationId_userId: { organizationId: auth.organizationId, userId: auth.userId } },
+        data: { role: OrganizationRole.ADMIN },
+      });
+    });
+    await this.record(auth, "organization.ownership_transferred", "user", input.userId);
   }
 
   async getProfile(auth: AuthenticatedUser) {
@@ -128,6 +231,7 @@ export class WorkspaceService {
 
   async createInvitation(auth: AuthenticatedUser, input: CreateInvitationDto) {
     requireRoles(auth, organizationAdministrators);
+    await this.usage.assertCanAdd(auth.organizationId, "members");
     const email = input.email.trim().toLowerCase();
     const token = `invite_${randomBytes(32).toString("base64url")}`;
     const tokenHash = digest(token);
@@ -197,6 +301,9 @@ export class WorkspaceService {
       token,
       expiresAt,
     });
+    await this.record(auth, "invitation.created", "invitation", created.invitation.id, {
+      role: input.role,
+    });
     return { ...created.invitation, token, emailSent };
   }
 
@@ -216,6 +323,7 @@ export class WorkspaceService {
         throw new NotFoundException("Active invitation not found.");
       }
     });
+    await this.record(auth, "invitation.revoked", "invitation", invitationId);
   }
 
   async acceptInvitation(auth: AuthenticatedUser, input: AcceptInvitationDto) {
@@ -291,32 +399,47 @@ export class WorkspaceService {
       throw error;
     }
 
+    await this.audit.record({
+      organizationId: invitation.organizationId,
+      actorId: auth.userId,
+      action: "invitation.accepted",
+      resourceType: "invitation",
+    });
     return this.authService.issueSessionForOrganization(auth.userId, invitation.organizationId);
   }
 
   async updateMemberRole(auth: AuthenticatedUser, userId: string, input: UpdateMemberRoleDto) {
     requireRoles(auth, organizationAdministrators);
-    return this.prisma.withOrganization(auth.organizationId, async (transaction) => {
-      const membership = await transaction.membership.findUnique({
-        where: {
-          organizationId_userId: { organizationId: auth.organizationId, userId },
-        },
-        select: { role: true },
-      });
-      if (!membership) {
-        throw new NotFoundException("Workspace member not found.");
-      }
-      if (membership.role === OrganizationRole.OWNER) {
-        throw new ForbiddenException("The workspace owner role cannot be changed here.");
-      }
-      return transaction.membership.update({
-        where: {
-          organizationId_userId: { organizationId: auth.organizationId, userId },
-        },
-        data: { role: input.role },
-        select: { userId: true, role: true },
-      });
+    const { updated, previousRole } = await this.prisma.withOrganization(
+      auth.organizationId,
+      async (transaction) => {
+        const membership = await transaction.membership.findUnique({
+          where: {
+            organizationId_userId: { organizationId: auth.organizationId, userId },
+          },
+          select: { role: true },
+        });
+        if (!membership) {
+          throw new NotFoundException("Workspace member not found.");
+        }
+        if (membership.role === OrganizationRole.OWNER) {
+          throw new ForbiddenException("The workspace owner role cannot be changed here.");
+        }
+        const changed = await transaction.membership.update({
+          where: {
+            organizationId_userId: { organizationId: auth.organizationId, userId },
+          },
+          data: { role: input.role },
+          select: { userId: true, role: true },
+        });
+        return { updated: changed, previousRole: membership.role };
+      },
+    );
+    await this.record(auth, "member.role_changed", "user", userId, {
+      from: previousRole,
+      to: input.role,
     });
+    return updated;
   }
 
   async removeMember(auth: AuthenticatedUser, userId: string): Promise<void> {
@@ -340,5 +463,6 @@ export class WorkspaceService {
         },
       });
     });
+    await this.record(auth, "member.removed", "user", userId);
   }
 }

@@ -1,0 +1,113 @@
+# Render Blueprint: the Integris API, its worker, PostgreSQL and Redis.
+# In the Render dashboard: New > Blueprint, pick this repository, then fill in the values
+# marked "sync: false" when asked. The web app itself runs on Vercel and calls the API at
+# the address Render gives the integris-api service.
+
+databases:
+  - name: integris-db
+    databaseName: integris
+    user: integris_migrator
+    plan: free
+    postgresMajorVersion: "17"
+    ipAllowList: [] # Reachable only from services in this Render account.
+
+services:
+  - type: keyvalue
+    name: integris-redis
+    plan: free
+    # The job queue must never lose waiting jobs to make room.
+    maxmemoryPolicy: noeviction
+    ipAllowList: [] # Reachable only from services in this Render account.
+
+  - type: web
+    name: integris-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: &build >-
+      corepack enable &&
+      pnpm install --frozen-lockfile --prod=false --filter @integris/backend... &&
+      pnpm --filter @integris/backend db:generate &&
+      pnpm --filter @integris/backend build
+    # Migrations run first (they also create the restricted database role the API uses),
+    # then the API starts. A failed migration stops the start.
+    startCommand: >-
+      cd backend &&
+      export DATABASE_URL="$(node scripts/render-database-url.js)" &&
+      node scripts/release.js &&
+      node dist/main.js
+    healthCheckPath: /v1/health
+    envVars: &env
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24"
+      - key: LOG_FORMAT
+        value: json
+      - key: API_PORT
+        value: "10000"
+      - key: PORT
+        value: "10000"
+      - key: EVENT_PIPELINE
+        value: redis
+      - key: DATABASE_POOL_SIZE
+        value: "5"
+      # Connections stay inside Render's private network, which does not use TLS.
+      - key: PGSSLMODE
+        value: disable
+      - key: DATABASE_MIGRATION_URL
+        fromDatabase:
+          name: integris-db
+          property: connectionString
+      - key: DB_HOST
+        fromDatabase:
+          name: integris-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: integris-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: integris-db
+          property: database
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: integris-redis
+          property: connectionString
+      - fromGroup: integris-secrets
+    autoDeployTrigger: commit
+
+  - type: worker
+    name: integris-worker
+    runtime: node
+    plan: starter # Render has no free background workers.
+    region: singapore
+    buildCommand: *build
+    startCommand: >-
+      cd backend &&
+      export DATABASE_URL="$(node scripts/render-database-url.js)" &&
+      node dist/worker.js
+    envVars: *env
+    autoDeployTrigger: commit
+
+envVarGroups:
+  - name: integris-secrets
+    envVars:
+      - key: APP_DB_PASSWORD
+        generateValue: true
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: TWO_FACTOR_KEY
+        generateValue: true
+      # The Vercel address of the web app, used in emailed links.
+      - key: APP_URL
+        value: https://integris-eight.vercel.app
+      - key: MAIL_FROM
+        value: Integris <no-reply@example.com>
+      # Optional: leave empty to share invitation links by hand.
+      - key: SMTP_URL
+        sync: false

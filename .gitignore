@@ -16,3 +16,8 @@ backend/src/generated/prisma/
 .DS_Store
 .vscode/
 .idea/
+.mail-capture.jsonl
+
+.vercel
+.env*
+!.env.example

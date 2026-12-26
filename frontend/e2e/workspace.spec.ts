@@ -12,6 +12,7 @@ test("adds an integration with an endpoint, then deletes it", async ({ page }) =
   await page.getByRole("button", { name: "Add endpoint" }).click();
   await expect(page.getByRole("cell", { name: "/v1/invoices", exact: true })).toBeVisible();
 
+  await page.getByRole("tab", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete integration" }).click();
   await expect(page).toHaveURL(/\/integrations$/);
@@ -45,7 +46,7 @@ test("creates and rotates a key, then works an incident from its events", async 
         eventId: randomUUID(),
         integrationId,
         operation: "charge-card",
-        environment: "DEVELOPMENT",
+        environment: "PRODUCTION",
         errorType: "TIMEOUT",
       })),
     },

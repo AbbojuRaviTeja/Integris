@@ -3,23 +3,15 @@
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Clock3, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { IssueButtons } from "@/components/issue-buttons";
 import { fetchIncident, updateIncidentStatus } from "@/lib/product-api";
 import { incidentStageLabels, type IncidentDetail, type IncidentStage } from "@/lib/product-contracts";
 import type { ReactNode } from "react";
+import { environmentLabels, formatTime, words } from "@/lib/format";
 import { EmptyState, IncidentStatusBadge, Notice, PageHeader, SeverityBadge } from "@/components/ui";
 
 const statusLabels = incidentStageLabels;
 const severityLabels = { LOW: "Low", MEDIUM: "Medium", HIGH: "High", CRITICAL: "Critical" } as const;
-
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
-}
 
 function IncidentActions({ incident, onUpdate, pending }: {
   incident: IncidentDetail;
@@ -87,25 +79,21 @@ export function IncidentDetailsPage({ incidentId }: { incidentId: string }) {
       <Link className="back-link" href="/incidents"><ArrowLeft size={14} /> Back to incidents</Link>
       <PageHeader
         actions={<IncidentStatusBadge status={statusLabels[incident.status]} />}
-        description={`Incident ${incident.id}`}
-        eyebrow={`${incident.category.replace(/_/g, " ").toUpperCase()} · ${incident.environment}`}
+        description={`${incident.integration.name} · ${environmentLabels[incident.environment]}`}
         title={incident.title}
       />
-      <Notice title="Telemetry-detected incident" variant="info">
-        This incident was grouped from ingested provider events. Status changes are saved and included in its lifecycle history.
-      </Notice>
       {updateStatus.error ? <Notice variant="error">{updateStatus.error.message}</Notice> : null}
       {updateStatus.isSuccess ? <Notice variant="success">Incident status updated.</Notice> : null}
       <IncidentActions incident={incident} onUpdate={(status) => updateStatus.mutate(status)} pending={updateStatus.isPending} />
       <div className="detail-grid">
+        <IssueButtons incidentId={incident.id} />
         <section className="detail-card">
-          <h2>Incident overview</h2>
-          <p className="detail-description">{incident.description ?? "Grouped from related telemetry events."}</p>
+          <h2>Summary</h2>
+          <p className="detail-description">{incident.description ?? "Similar failed calls, grouped together."}</p>
           <dl className="detail-list">
             <div><dt>Severity</dt><dd><SeverityBadge severity={severityLabels[incident.severity]} /></dd></div>
-            <div><dt>Category</dt><dd>{incident.category.replace(/_/g, " ")}</dd></div>
-            <div><dt>Environment</dt><dd>{incident.environment}</dd></div>
-            <div><dt>Events</dt><dd>{incident._count.events}</dd></div>
+            <div><dt>Kind of problem</dt><dd>{words(incident.category)}</dd></div>
+            <div><dt>Calls affected</dt><dd>{incident._count.events}</dd></div>
             <div><dt>First seen</dt><dd>{formatTime(incident.firstSeenAt)}</dd></div>
             <div><dt>Last seen</dt><dd>{formatTime(incident.lastSeenAt)}</dd></div>
             {incident.resolvedAt ? <div><dt>Resolved</dt><dd>{formatTime(incident.resolvedAt)}</dd></div> : null}
@@ -115,7 +103,7 @@ export function IncidentDetailsPage({ incidentId }: { incidentId: string }) {
           </Link>
         </section>
         <section className="detail-card">
-          <h2>Lifecycle</h2>
+          <h2>History</h2>
           {incident.statusHistory.length ? (
             <ol className="incident-timeline">
               {incident.statusHistory.map((step) => (
@@ -125,13 +113,13 @@ export function IncidentDetailsPage({ incidentId }: { incidentId: string }) {
                 </li>
               ))}
             </ol>
-          ) : <p className="form-footnote">No lifecycle changes have been recorded.</p>}
+          ) : <p className="form-footnote">Nothing has changed yet.</p>}
         </section>
         <section className="detail-card">
           <h2>What happened</h2>
           <dl className="detail-list">
             {incident.summary.results.map((item) => (
-              <div key={item.result}><dt>{item.result}</dt><dd>{item.count} {item.count === 1 ? "event" : "events"}</dd></div>
+              <div key={item.result}><dt>{item.result}</dt><dd>{item.count} {item.count === 1 ? "call" : "calls"}</dd></div>
             ))}
           </dl>
           <h2>Affected operations</h2>
@@ -142,7 +130,7 @@ export function IncidentDetailsPage({ incidentId }: { incidentId: string }) {
           </dl>
           {incident.status !== "RESOLVED" ? (
             <p className="form-footnote">
-              {incident.summary.recovery.successesSince} of {incident.summary.recovery.needed} successful calls needed to resolve by itself have arrived since the last failure.
+              This closes by itself after {incident.summary.recovery.needed} successful calls. So far: {incident.summary.recovery.successesSince}.
             </p>
           ) : null}
         </section>
@@ -159,11 +147,11 @@ export function IncidentDetailsPage({ incidentId }: { incidentId: string }) {
           ) : <p className="form-footnote">No other incidents on this integration.</p>}
         </section>
         <section className="detail-card detail-card-wide">
-          <div className="section-heading"><div><h2>Related event samples</h2><p>Recent telemetry events in this incident.</p></div><span className="code-chip">{incident.events.length} shown</span></div>
+          <div className="section-heading"><h2>Recent calls</h2></div>
           {incident.events.length ? (
             <div className="table-scroll">
               <table className="endpoint-table">
-                <thead><tr><th>EVENT ID</th><th>OPERATION</th><th>RESULT</th><th>LATENCY</th><th>TIME</th></tr></thead>
+                <thead><tr><th>Event ID</th><th>Operation</th><th>Result</th><th>Time taken</th><th>When</th></tr></thead>
                 <tbody>
                   {incident.events.map(({ id, event }) => (
                     <tr key={id}>
@@ -176,7 +164,7 @@ export function IncidentDetailsPage({ incidentId }: { incidentId: string }) {
                 </tbody>
               </table>
             </div>
-          ) : <EmptyState description="Events associated with this incident will appear here." title="No event samples" />}
+          ) : <EmptyState description="Calls that belong to this incident will appear here." title="No calls to show" />}
         </section>
       </div>
     </div>

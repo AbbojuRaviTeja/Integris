@@ -5,6 +5,7 @@ test("saves an expected response from an example, then removes it", async ({ pag
   await register(page);
   await createIntegration(page, "Expected check");
 
+  await page.getByRole("tab", { name: "Expected responses" }).click();
   await page.getByLabel("Operation name").fill("create-charge");
   const example = page.getByLabel("Example response (JSON)");
   await example.fill("{ not json");

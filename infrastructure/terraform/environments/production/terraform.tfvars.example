@@ -1,0 +1,4 @@
+domain_name       = "app.example.com"
+hosted_zone_name  = "example.com"
+alarm_email       = "ops@example.com"
+github_repository = "your-org/integris"

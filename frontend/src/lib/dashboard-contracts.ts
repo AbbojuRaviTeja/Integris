@@ -30,6 +30,8 @@ export const dashboardSummarySchema = z.object({
       failedRequests: z.number().int().nonnegative(),
       successPercent: z.number().min(0).max(100).nullable(),
       errorPercent: z.number().min(0).max(100).nullable(),
+      requests: z.number().int().nonnegative(),
+      p95LatencyMs: z.number().nonnegative().nullable(),
     }),
   ),
   integrations: z.array(
@@ -38,7 +40,7 @@ export const dashboardSummarySchema = z.object({
       name: z.string(),
       provider: z.string(),
       environment: dashboardEnvironmentSchema,
-      status: z.enum(["HEALTHY", "DEGRADED", "FAILING", "DISABLED"]),
+      status: z.enum(["HEALTHY", "DEGRADED", "FAILING", "DISABLED", "NO_DATA"]),
       monitoringEnabled: z.boolean(),
       updatedAt: z.string().datetime(),
       successRatePercent: z.number().min(0).max(100).nullable(),

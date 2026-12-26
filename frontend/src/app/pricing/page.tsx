@@ -1,5 +1,6 @@
-import { PricingPage } from "@/components/public-pages";
+import { redirect } from "next/navigation";
 
-export default function PricingRoute() {
-  return <PricingPage />;
+// This page was folded into the home page; old links still work.
+export default function Route() {
+  redirect("/");
 }

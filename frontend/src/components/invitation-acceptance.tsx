@@ -30,14 +30,8 @@ export function InvitationAcceptance({ token }: { token: string | null }) {
 
   return (
     <main className="auth-layout">
-      <section className="auth-pitch">
-        <span className="hero-eyebrow">Integris workspace</span>
-        <h1>Join an organization</h1>
-        <p>Accept an invitation to join the workspace you were invited to.</p>
-        <Link className="button button-secondary" href="/">Return to Integris</Link>
-      </section>
       <section className="auth-card">
-        <h2>Accept invitation</h2>
+        <h1>Join your team</h1>
         <p>Sign in with the email address that received this invitation.</p>
         {!token ? <Notice title="Invalid invitation link" variant="error">This invitation link is missing its token.</Notice> : null}
         {mutation.isError ? (

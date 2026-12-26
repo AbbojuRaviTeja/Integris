@@ -1,5 +1,6 @@
-import { FeaturesPage } from "@/components/public-pages";
+import { redirect } from "next/navigation";
 
-export default function FeaturesRoute() {
-  return <FeaturesPage />;
+// This page was folded into the home page; old links still work.
+export default function Route() {
+  redirect("/");
 }

@@ -35,6 +35,15 @@ export class AuthGuard implements CanActivate {
     if (!membership) {
       throw new UnauthorizedException("Authentication is required.");
     }
+    // After a password change or "sign out everywhere", older access tokens stop working at
+    // once instead of living out their fifteen minutes.
+    const user = await this.prisma.user.findUnique({
+      where: { id: claims.sub },
+      select: { sessionsRevokedAt: true },
+    });
+    if (!user || (user.sessionsRevokedAt && (claims.iatMs ?? claims.iat * 1000) <= user.sessionsRevokedAt.getTime())) {
+      throw new UnauthorizedException("Authentication is required.");
+    }
 
     request.auth = {
       userId: claims.sub,

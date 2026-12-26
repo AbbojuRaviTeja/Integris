@@ -96,6 +96,8 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     gcTime: 0,
     onSuccess: (session) => {
       queryClient.setQueryData(["auth-session"], session);
+      // The reply to sign-in does not say whether the email is confirmed; the session call does.
+      void queryClient.invalidateQueries({ queryKey: ["auth-session"] });
       login.reset();
       register.reset();
       const requestedNext = new URLSearchParams(window.location.search).get("next");
@@ -109,24 +111,12 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 
   return (
     <main className="auth-layout">
-      <section className="auth-pitch">
-        <span className="hero-eyebrow">Integris workspace</span>
-        <h1>{isRegister ? "Create your workspace" : "Welcome back"}</h1>
-        <p>
-          {isRegister
-            ? "Create a user account and a private workspace for your integrations."
-            : "Sign in to view your organization’s API-backed dashboard."}
-        </p>
-        <Link className="button button-secondary" href="/">
-          Return to Integris
-        </Link>
-      </section>
       <section className="auth-card">
-        <h2>{isRegister ? "Create an account" : "Sign in"}</h2>
+        <h1>{isRegister ? "Create your account" : "Sign in"}</h1>
         <p>
           {isRegister
-            ? "Your password is hashed by the API; browser storage receives only an HttpOnly session cookie."
-            : "Your session is held in an HttpOnly cookie and is not exposed to browser JavaScript."}
+            ? "Free to try. Your own private workspace."
+            : "Welcome back."}
         </p>
         {authMutation.isError ? (
           <Notice
@@ -218,6 +208,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                 {...login.register("password")}
               />
               <FieldError>{login.formState.errors.password?.message}</FieldError>
+              <Link className="auth-forgot" href="/forgot-password">
+                Forgot your password?
+              </Link>
             </div>
             {needsCode ? (
               <div className="form-field">

@@ -265,6 +265,16 @@ export class EventsService {
           );
         }
 
+        if (accepted > 0) {
+          // Counted in the same transaction as the events, so the count can never drift.
+          const period = new Date().toISOString().slice(0, 7);
+          await transaction.$executeRaw`
+            INSERT INTO usage_counters (organization_id, period, events)
+            VALUES (${apiKey.organizationId}::uuid, ${period}, ${accepted})
+            ON CONFLICT (organization_id, period)
+            DO UPDATE SET events = usage_counters.events + EXCLUDED.events`;
+        }
+
         return {
           accepted,
           duplicates,

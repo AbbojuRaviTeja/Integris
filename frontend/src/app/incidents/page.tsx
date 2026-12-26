@@ -1,18 +1,18 @@
 "use client";
 
-import { AlertTriangle, ArrowUpRight, Search } from "lucide-react";
+import { AlertTriangle, Search } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   EmptyState,
   IncidentStatusBadge,
-  Notice,
   PageHeader,
   Pagination,
   SeverityBadge,
 } from "@/components/ui";
 import { fetchIncidents } from "@/lib/product-api";
+import { formatTime, words } from "@/lib/format";
 import { incidentStageLabels, type IncidentRecord } from "@/lib/product-contracts";
 
 const statuses = ["All", "DETECTED", "INVESTIGATING", "IDENTIFIED", "RESOLVED", "REOPENED"] as const;
@@ -27,15 +27,6 @@ const severityLabels = {
   CRITICAL: "Critical",
 } as const;
 const emptyIncidents: IncidentRecord[] = [];
-
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
-}
 
 export default function IncidentsPage() {
   const incidentsQuery = useQuery({
@@ -72,7 +63,7 @@ export default function IncidentsPage() {
   if (incidentsQuery.isError) {
     return (
       <div className="page-stack">
-        <PageHeader description="Review telemetry-detected integration failures." eyebrow="RELIABILITY" title="Incidents" />
+        <PageHeader title="Incidents" />
         <EmptyState
           title="Incidents could not be loaded"
           description={incidentsQuery.error.message}
@@ -84,19 +75,11 @@ export default function IncidentsPage() {
 
   return (
     <div className="page-stack">
-      <PageHeader
-        description="Review deterministic failure detections and manage their lifecycle."
-        eyebrow="RELIABILITY"
-        title="Incidents"
-      />
-      <Notice title="Deterministic event detection" variant="info">
-        Incidents are created from submitted events using status codes, error types, and latency
-        thresholds. Lifecycle changes are persisted and recorded.
-      </Notice>
+      <PageHeader description="Problems that were found, and what happened to them." title="Incidents" />
       <section aria-label="Incident list" className="panel list-panel">
         <div className="list-toolbar">
           <div aria-label="Filter incidents by status" className="filter-tabs" role="group">
-            {statuses.map((item) => {
+            {statuses.filter((item) => item === "All" || item === status || incidents.some((incident) => incident.status === item)).map((item) => {
               const count = item === "All"
                 ? incidents.length
                 : incidents.filter((incident) => incident.status === item).length;
@@ -123,7 +106,7 @@ export default function IncidentsPage() {
             <label className="search-field">
               <Search aria-hidden="true" size={15} />
               <span className="sr-only">Search incidents</span>
-              <input onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search incidents..." value={search} />
+              <input onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search" value={search} />
             </label>
           </div>
         </div>
@@ -137,26 +120,27 @@ export default function IncidentsPage() {
                     <h2>{incident.title}</h2><SeverityBadge severity={severityLabels[incident.severity]} />
                   </div>
                   <div className="incident-row-meta">
-                    <span>{incident.integration.name}</span><i /><span>{incident.category.replace(/_/g, " ")}</span>
-                    <i /><span>{incident._count.events} events</span><i /><span>Last seen {formatTime(incident.lastSeenAt)}</span>
+                    <span>{incident.integration.name}</span><i /><span>{words(incident.category)}</span>
+                    <i /><span>{incident._count.events} {incident._count.events === 1 ? "call" : "calls"}</span><i /><span>Last seen {formatTime(incident.lastSeenAt)}</span>
                   </div>
                 </Link>
                 <IncidentStatusBadge status={statusLabels[incident.status]} />
-                <Link aria-label={`View ${incident.title}`} className="icon-button" href={`/incidents/${incident.id}`}><ArrowUpRight size={16} /></Link>
               </article>
             ))}
           </div>
         ) : (
           <EmptyState
-            description={incidents.length === 0 ? "No incidents have been detected from your telemetry." : "Try another status, severity, or search term."}
+            description={incidents.length === 0 ? "When calls start failing or slowing down, it shows up here." : "Try another status, severity, or search term."}
             icon={<AlertTriangle size={20} />}
             title={incidents.length === 0 ? "No incidents yet" : "No matching incidents"}
           />
         )}
-        <div className="list-footer">
-          <div className="table-caption">Showing <strong>{pageIncidents.length}</strong> of {visibleIncidents.length} incidents</div>
-          <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
-        </div>
+        {pageCount > 1 ? (
+          <div className="list-footer">
+            <span className="table-caption">{visibleIncidents.length} incidents</span>
+            <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
+          </div>
+        ) : null}
       </section>
     </div>
   );

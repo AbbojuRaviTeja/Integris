@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import {
+  IsUUID,
   ArrayMaxSize,
   ArrayMinSize,
   IsEmail,
@@ -96,3 +97,26 @@ export class CreateApiKeyDto {
 }
 
 export const apiKeyScopes = allowedApiScopes;
+
+export class DeleteOrganizationDto {
+  @ApiProperty({ description: "Your password." })
+  @IsString()
+  @MaxLength(128)
+  password!: string;
+
+  @ApiProperty({ description: "The workspace name, typed exactly, to confirm." })
+  @IsString()
+  @MaxLength(120)
+  confirmName!: string;
+}
+
+export class TransferOwnershipDto {
+  @ApiProperty({ description: "The member who becomes the owner." })
+  @IsUUID()
+  userId!: string;
+
+  @ApiProperty({ description: "Your password." })
+  @IsString()
+  @MaxLength(128)
+  password!: string;
+}

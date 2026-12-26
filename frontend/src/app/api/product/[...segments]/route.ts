@@ -6,7 +6,7 @@ import {
   getErrorMessage,
   serviceUnavailableResponse,
 } from "@/lib/server-api";
-import { clearAuthCookie } from "@/lib/server-auth";
+import { clearAuthCookie, clearSessionCookies } from "@/lib/server-auth";
 
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const routes: Record<string, RegExp[]> = {
@@ -27,35 +27,52 @@ const routes: Record<string, RegExp[]> = {
     /^failed-events$/,
     /^analytics\/(overview|errors|latency|providers|endpoints|request-volume)$/,
     /^auth\/two-factor$/,
+    /^audit-logs$/,
+    /^billing$/,
+    /^issue-trackers$/,
+    new RegExp(`^incidents/${uuid}/issues$`),
+    /^notification-channels$/,
+    /^notification-deliveries$/,
   ],
   POST: [
     /^auth\/two-factor\/(setup|enable|disable)$/,
+    /^auth\/(resend-verification|change-password|logout-all)$/,
     /^integrations$/,
     new RegExp(`^integrations/${uuid}/endpoints$`),
     /^organization\/invitations$/,
     /^api-keys$/,
+    /^notification-channels$/,
+    /^billing\/(checkout|portal)$/,
+    new RegExp(`^incidents/${uuid}/issues$`),
+    /^organization\/transfer-ownership$/,
+    new RegExp(`^notification-channels/${uuid}/test$`),
     new RegExp(`^api-keys/${uuid}/rotate$`),
     new RegExp(`^failed-events/${uuid}/replay$`),
   ],
   PUT: [
+    /^issue-trackers\/(github|jira)$/,
     new RegExp(`^integrations/${uuid}/detection$`),
     new RegExp(`^integrations/${uuid}/expected-response$`),
   ],
   PATCH: [
     /^organization$/,
     /^profile$/,
+    new RegExp(`^notification-channels/${uuid}$`),
     new RegExp(`^integrations/${uuid}$`),
     new RegExp(`^integrations/${uuid}/endpoints/${uuid}$`),
     new RegExp(`^incidents/${uuid}$`),
     new RegExp(`^organization/members/${uuid}$`),
   ],
   DELETE: [
+    /^issue-trackers\/(github|jira)$/,
+    /^organization$/,
     new RegExp(`^integrations/${uuid}$`),
     new RegExp(`^integrations/${uuid}/expected-response/${uuid}$`),
     new RegExp(`^integrations/${uuid}/endpoints/${uuid}$`),
     new RegExp(`^organization/members/${uuid}$`),
     new RegExp(`^organization/invitations/${uuid}$`),
     new RegExp(`^api-keys/${uuid}$`),
+    new RegExp(`^notification-channels/${uuid}$`),
   ],
 };
 
@@ -73,7 +90,7 @@ async function handleProductRequest(
   }
 
   let body: string | undefined;
-  if (request.method !== "GET" && request.method !== "DELETE") {
+  if (request.method !== "GET" && (request.method !== "DELETE" || path === "organization")) {
     body = await request.text();
     if (new TextEncoder().encode(body).byteLength > 256_000) {
       return NextResponse.json({ message: "Request body is too large." }, { status: 413 });
@@ -105,6 +122,13 @@ async function handleProductRequest(
     );
   }
   if (apiResponse.status === 204) {
+    // These end every sign-in of the user, so the browser's own cookies are useless now.
+    if (
+      request.method !== "GET" &&
+      /^(auth\/(change-password|logout-all)|organization)$/.test(path)
+    ) {
+      return clearSessionCookies(new NextResponse(null, { status: 204 }));
+    }
     return new NextResponse(null, { status: 204 });
   }
 

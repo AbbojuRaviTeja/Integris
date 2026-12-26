@@ -63,8 +63,7 @@ export function AnalyticsPage() {
             </select>
           </label>
         }
-        description={`Every recorded call in ${environment.toLowerCase()}. New calls appear after a few seconds.`}
-        eyebrow="ANALYTICS"
+        description={`Calls in ${environment.toLowerCase()}.`}
         title="Analytics"
       />
       {analytics.isPending ? (
@@ -83,7 +82,12 @@ export function AnalyticsPage() {
                 Retry
               </button>
             }
-            description={analytics.error.message}
+            description={
+              // The server names the setting; most people only need to know what is missing.
+              analytics.error.message.includes("CLICKHOUSE_URL")
+                ? "Charts need the ClickHouse database, which is not switched on. The README explains how to start it."
+                : analytics.error.message
+            }
             icon={<BarChart3 size={20} />}
             title="Analytics is not available"
           />
@@ -149,8 +153,8 @@ function Results({
       <Chart description="Successful and failed calls" title="Request volume">
         <BarChart data={volumeData}>
           <CartesianGrid stroke="#eef0f3" strokeDasharray="3 5" vertical={false} />
-          <XAxis dataKey="label" fontSize={10} />
-          <YAxis allowDecimals={false} fontSize={10} />
+          <XAxis dataKey="label" fontSize={12} />
+          <YAxis allowDecimals={false} fontSize={12} />
           <Tooltip />
           <Bar isAnimationActive={false} dataKey="Successful" fill="#29a876" stackId="calls" />
           <Bar isAnimationActive={false} dataKey="Failed" fill="#ef7773" stackId="calls" />
@@ -158,13 +162,13 @@ function Results({
       </Chart>
 
       <Chart
-        description="Half of calls were faster than p50; 95% faster than p95; 99% faster than p99"
-        title="Latency (ms)"
+        description="p50 is the typical call; p95 and p99 are the slow ones"
+        title="Time taken (ms)"
       >
         <LineChart data={latencyData}>
           <CartesianGrid stroke="#eef0f3" strokeDasharray="3 5" vertical={false} />
-          <XAxis dataKey="label" fontSize={10} />
-          <YAxis fontSize={10} />
+          <XAxis dataKey="label" fontSize={12} />
+          <YAxis fontSize={12} />
           <Tooltip />
           <Line isAnimationActive={false} dataKey="p50" dot={{ r: 2 }} stroke="#29a876" />
           <Line isAnimationActive={false} dataKey="p95" dot={{ r: 2 }} stroke="#c99128" />
@@ -173,7 +177,7 @@ function Results({
       </Chart>
 
       <Table
-        columns={["OPERATION", "INTEGRATION", "REQUESTS", "ERROR RATE", "P95", "P99"]}
+        columns={["Operation", "Integration", "Calls", "Error rate", "p95", "p99"]}
         rows={endpoints.map((item) => [
           item.endpoint ? `${item.operation} (${item.endpoint})` : item.operation,
           item.integration,
@@ -185,7 +189,7 @@ function Results({
         title="Endpoints, most failures first"
       />
       <Table
-        columns={["PROVIDER", "REQUESTS", "ERROR RATE", "P95"]}
+        columns={["Provider", "Calls", "Error rate", "p95"]}
         rows={providers.map((item) => [
           item.provider,
           item.requests.toLocaleString(),
@@ -195,7 +199,7 @@ function Results({
         title="Providers"
       />
       <Table
-        columns={["RESPONSE", "CALLS"]}
+        columns={["Response", "Calls"]}
         rows={[
           ...errors.statusCodes.map((item) => [
             `Status ${item.statusCode}`,

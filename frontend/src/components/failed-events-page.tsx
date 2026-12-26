@@ -2,7 +2,8 @@
 
 import { Inbox, RotateCcw } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { EmptyState, Notice, PageHeader } from "@/components/ui";
+import { SettingsLayout } from "@/components/settings-layout";
+import { EmptyState, Notice } from "@/components/ui";
 import { fetchFailedBatches, replayFailedBatch } from "@/lib/product-api";
 
 const statusLabels = {
@@ -26,12 +27,10 @@ export function FailedEventsPage() {
   });
 
   return (
-    <div className="page-stack">
-      <PageHeader
-        description="Events Integris accepted but could not process. Fix the cause, then replay them."
-        eyebrow="DEVELOPER TOOLS"
-        title="Failed events"
-      />
+    <SettingsLayout
+      description="Calls we received but could not process. Fix the cause, then send them again."
+      title="Failed events"
+    >
       {replay.isError ? (
         <Notice title="Replay failed" variant="error">
           {replay.error.message}
@@ -95,6 +94,6 @@ export function FailedEventsPage() {
           </div>
         </section>
       )}
-    </div>
+    </SettingsLayout>
   );
 }

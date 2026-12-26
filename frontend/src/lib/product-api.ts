@@ -341,3 +341,190 @@ export async function fetchResponseVersions() {
 export async function fetchSchemaHistory(): Promise<SchemaHistoryEntry[]> {
   return parseResponse(schemaHistoryEntrySchema.array(), await requestProduct("schema-history"));
 }
+
+export async function changePassword(currentPassword: string, newPassword: string) {
+  await requestProduct("auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export async function signOutEverywhere() {
+  await requestProduct("auth/logout-all", { method: "POST", body: JSON.stringify({}) });
+}
+
+export async function resendVerification() {
+  await requestProduct("auth/resend-verification", { method: "POST", body: JSON.stringify({}) });
+}
+
+export async function deleteWorkspace(password: string, confirmName: string) {
+  await requestProduct("organization", {
+    method: "DELETE",
+    body: JSON.stringify({ password, confirmName }),
+  });
+}
+
+const auditEntrySchema = z.object({
+  id: z.string(),
+  action: z.string(),
+  resourceType: z.string(),
+  resourceId: z.string().nullable(),
+  details: z.record(z.string(), z.unknown()).nullable(),
+  ipAddress: z.string().nullable(),
+  timestamp: z.string(),
+  actor: z.object({ name: z.string(), email: z.string() }).nullable(),
+});
+export type AuditEntry = z.infer<typeof auditEntrySchema>;
+
+export async function fetchAuditLog(before?: string) {
+  const query = before ? `?before=${encodeURIComponent(before)}&limit=50` : "?limit=50";
+  return parseResponse(z.array(auditEntrySchema), await requestProduct(`audit-logs${query}`));
+}
+
+const channelSchema = z.object({
+  id: z.string().uuid(),
+  type: z.enum(["SLACK", "EMAIL", "WEBHOOK"]),
+  name: z.string(),
+  destination: z.string(),
+  events: z.array(z.string()),
+  minSeverity: z.string().nullable(),
+  enabled: z.boolean(),
+  createdAt: z.string(),
+  signingSecret: z.string().optional(),
+});
+export type NotificationChannel = z.infer<typeof channelSchema>;
+
+const deliverySchema = z.object({
+  id: z.string(),
+  channel: z.string(),
+  type: z.string(),
+  incidentId: z.string(),
+  event: z.string(),
+  status: z.enum(["PENDING", "SENT", "FAILED"]),
+  attempts: z.number(),
+  lastError: z.string().nullable(),
+  responseStatus: z.number().nullable(),
+  createdAt: z.string(),
+  sentAt: z.string().nullable(),
+});
+export type NotificationDelivery = z.infer<typeof deliverySchema>;
+
+export async function fetchChannels() {
+  return parseResponse(z.array(channelSchema), await requestProduct("notification-channels"));
+}
+
+export async function createChannel(input: {
+  type: "SLACK" | "EMAIL" | "WEBHOOK";
+  name: string;
+  target: string;
+  minSeverity?: string;
+}) {
+  return parseResponse(
+    channelSchema,
+    await requestProduct("notification-channels", { method: "POST", body: JSON.stringify(input) }),
+  );
+}
+
+export async function setChannelEnabled(id: string, enabled: boolean) {
+  await requestProduct(`notification-channels/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export async function deleteChannel(id: string) {
+  await requestProduct(`notification-channels/${id}`, { method: "DELETE" });
+}
+
+export async function testChannel(id: string) {
+  return parseResponse(
+    z.object({ ok: z.boolean(), error: z.string().optional() }),
+    await requestProduct(`notification-channels/${id}/test`, { method: "POST", body: JSON.stringify({}) }),
+  );
+}
+
+export async function fetchDeliveries() {
+  return parseResponse(z.array(deliverySchema), await requestProduct("notification-deliveries"));
+}
+
+const usageSchema = z.object({ used: z.number(), limit: z.number().nullable() });
+const billingSchema = z.object({
+  plan: z.string(),
+  planLabel: z.string(),
+  subscriptionStatus: z.string().nullable(),
+  currentPeriodEnd: z.string().nullable(),
+  billingConfigured: z.boolean(),
+  hasCustomer: z.boolean(),
+  period: z.string(),
+  usage: z.object({
+    events: usageSchema,
+    integrations: usageSchema,
+    members: usageSchema,
+    notificationChannels: usageSchema,
+  }),
+  available: z.array(
+    z.object({
+      plan: z.string(),
+      label: z.string(),
+      eventsPerMonth: z.number().nullable(),
+      integrations: z.number().nullable(),
+      members: z.number().nullable(),
+      purchasable: z.boolean(),
+    }),
+  ),
+});
+export type BillingOverview = z.infer<typeof billingSchema>;
+
+export async function fetchBilling() {
+  return parseResponse(billingSchema, await requestProduct("billing"));
+}
+
+export async function startCheckout(plan: string) {
+  return parseResponse(
+    z.object({ url: z.string().url() }),
+    await requestProduct("billing/checkout", { method: "POST", body: JSON.stringify({ plan }) }),
+  );
+}
+
+export async function openBillingPortal() {
+  return parseResponse(
+    z.object({ url: z.string().url() }),
+    await requestProduct("billing/portal", { method: "POST", body: JSON.stringify({}) }),
+  );
+}
+
+const trackerSchema = z.object({
+  provider: z.enum(["GITHUB", "JIRA"]),
+  project: z.string(),
+  baseUrl: z.string().nullable(),
+  accountEmail: z.string().nullable(),
+});
+export type IssueTracker = z.infer<typeof trackerSchema>;
+
+export async function fetchTrackers() {
+  return parseResponse(z.array(trackerSchema), await requestProduct("issue-trackers"));
+}
+
+export async function connectTracker(
+  provider: "github" | "jira",
+  input: { project: string; token: string; baseUrl?: string; accountEmail?: string },
+) {
+  await requestProduct(`issue-trackers/${provider}`, { method: "PUT", body: JSON.stringify(input) });
+}
+
+export async function disconnectTracker(provider: "github" | "jira") {
+  await requestProduct(`issue-trackers/${provider}`, { method: "DELETE" });
+}
+
+const issueLinkSchema = z.object({ provider: z.enum(["GITHUB", "JIRA"]), externalId: z.string(), url: z.string() });
+
+export async function fetchIssueLinks(incidentId: string) {
+  return parseResponse(z.array(issueLinkSchema), await requestProduct(`incidents/${incidentId}/issues`));
+}
+
+export async function createIssue(incidentId: string, provider: "GITHUB" | "JIRA") {
+  return parseResponse(
+    z.object({ created: z.boolean(), externalId: z.string(), url: z.string() }),
+    await requestProduct(`incidents/${incidentId}/issues`, { method: "POST", body: JSON.stringify({ provider }) }),
+  );
+}

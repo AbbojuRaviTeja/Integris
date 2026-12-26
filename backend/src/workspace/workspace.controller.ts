@@ -15,8 +15,11 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import { AuthGuard } from "../auth/auth.guard";
 import type { AuthenticatedUser } from "../auth/auth.types";
+import { RateLimit } from "../security/rate-limit.guard";
 import {
   AcceptInvitationDto,
+  DeleteOrganizationDto,
+  TransferOwnershipDto,
   CreateInvitationDto,
   UpdateMemberRoleDto,
   UpdateOrganizationDto,
@@ -43,6 +46,24 @@ export class WorkspaceController {
   @ApiOperation({ summary: "Update organization name and slug" })
   updateOrganization(@Req() request: AuthenticatedRequest, @Body() body: UpdateOrganizationDto) {
     return this.workspaceService.updateOrganization(request.auth, body);
+  }
+
+  @Delete("organization")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RateLimit("sensitive")
+  @ApiOperation({
+    summary: "Permanently delete this workspace and everything in it (owner only)",
+  })
+  deleteOrganization(@Req() request: AuthenticatedRequest, @Body() body: DeleteOrganizationDto) {
+    return this.workspaceService.deleteOrganization(request.auth, body);
+  }
+
+  @Post("organization/transfer-ownership")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RateLimit("sensitive")
+  @ApiOperation({ summary: "Make another member the owner; you become an admin (owner only)" })
+  transferOwnership(@Req() request: AuthenticatedRequest, @Body() body: TransferOwnershipDto) {
+    return this.workspaceService.transferOwnership(request.auth, body);
   }
 
   @Get("profile")

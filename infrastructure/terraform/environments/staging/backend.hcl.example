@@ -1,0 +1,6 @@
+# Copy to backend.hcl (which is ignored by git) and fill in. The bucket and table come from bootstrap/.
+bucket         = "integris-terraform-state-<account id>"
+key            = "staging/terraform.tfstate"
+region         = "ap-south-1"
+dynamodb_table = "integris-terraform-state-<account id>-lock"
+encrypt        = true

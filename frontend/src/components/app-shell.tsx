@@ -3,26 +3,19 @@
 import {
   Activity,
   AlertTriangle,
-  ArrowUpRight,
   BarChart3,
   Blocks,
-  BookOpen,
-  Box,
-  CircleHelp,
-  Command,
-  Inbox,
   LayoutDashboard,
   LogOut,
   Menu,
-  Plus,
   Settings,
-  UserRound,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
+import { VerifyEmailBanner } from "@/components/verify-email-banner";
 import { BackendStatus } from "@/components/backend-status";
 import { useWorkspacePreferences } from "@/components/workspace-preferences";
 import { EmptyState, Notice } from "@/components/ui";
@@ -33,10 +26,13 @@ const navigation = [
   { label: "Integrations", href: "/integrations", icon: Blocks },
   { label: "Incidents", href: "/incidents", icon: AlertTriangle },
   { label: "Analytics", href: "/analytics", icon: BarChart3 },
-  { label: "Schema history", href: "/schema-history", icon: BookOpen },
+  { label: "Settings", href: "/settings", icon: Settings },
 ];
 
-const publicPaths = ["/", "/features", "/pricing", "/docs", "/login", "/register", "/accept-invitation"];
+// Pages that live under Settings but have their own address.
+const settingsPaths = ["/settings", "/profile", "/failed-events", "/schema-history"];
+
+const publicPaths = ["/", "/features", "/pricing", "/docs", "/login", "/register", "/accept-invitation", "/forgot-password", "/reset-password", "/verify-email"];
 
 function PublicShell({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -62,14 +58,8 @@ function PublicShell({ children }: { children: ReactNode }) {
           aria-label="Main navigation"
           className={`public-nav ${menuOpen ? "public-nav-open" : ""}`}
         >
-          <Link href="/features" onClick={() => setMenuOpen(false)}>
-            Features
-          </Link>
-          <Link href="/pricing" onClick={() => setMenuOpen(false)}>
-            Pricing
-          </Link>
           <Link href="/docs" onClick={() => setMenuOpen(false)}>
-            Documentation
+            Docs
           </Link>
           <Link className="public-login-link" href="/login" onClick={() => setMenuOpen(false)}>
             Sign in
@@ -84,10 +74,6 @@ function PublicShell({ children }: { children: ReactNode }) {
         </nav>
       </header>
       {children}
-      <footer className="public-footer">
-        <span>Integris AI</span>
-        <span>Integration failure intelligence · Product preview</span>
-      </footer>
     </div>
   );
 }
@@ -192,22 +178,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const pageTitle =
-    pathname === "/dashboard"
-      ? "Overview"
-      : pathname.startsWith("/integrations")
-        ? "Integrations"
-        : pathname.startsWith("/incidents")
-          ? "Incidents"
-          : pathname.startsWith("/settings")
-            ? "Settings"
-            : pathname.startsWith("/profile")
-              ? "Profile"
-              : pathname === "/analytics"
-                ? "Analytics"
-              : pathname === "/failed-events"
-                ? "Failed events"
-              : "Schema history";
+  const isActive = (href: string) =>
+    href === "/settings"
+      ? settingsPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+      : pathname === href || pathname.startsWith(`${href}/`);
+
   return (
     <div className="app-frame">
       {mobileMenuOpen ? (
@@ -236,107 +211,46 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        <Link className="workspace-switcher" href="/settings">
-          <span className="workspace-avatar">
-            {session.organization.name.slice(0, 1).toUpperCase()}
-          </span>
-          <span className="workspace-copy">
-            <strong>{session.organization.name}</strong>
-            <span>{session.organization.slug}</span>
-          </span>
-          <Command aria-hidden="true" className="workspace-menu-icon" size={15} />
-        </Link>
-
-        <div className="nav-section-label">WORKSPACE</div>
         <nav aria-label="Workspace navigation" className="side-nav">
-          {navigation.map(({ label, href, icon: Icon }) => {
-            const active =
-              pathname === href || (href !== "/dashboard" && pathname.startsWith(`${href}/`));
-            return (
-              <Link
-                aria-current={active ? "page" : undefined}
-                className={`nav-link ${active ? "nav-link-active" : ""}`}
-                href={href}
-                key={href}
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                <Icon aria-hidden="true" size={17} strokeWidth={1.9} />
-                <span>{label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="nav-section-label tools-label">DEVELOPER TOOLS</div>
-        <nav aria-label="Developer tools" className="side-nav">
-          <Link
-            aria-current={pathname === "/failed-events" ? "page" : undefined}
-            className={`nav-link ${pathname === "/failed-events" ? "nav-link-active" : ""}`}
-            href="/failed-events"
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            <Inbox aria-hidden="true" size={17} strokeWidth={1.9} />
-            <span>Failed events</span>
-          </Link>
-          <Link
-            aria-current={pathname.startsWith("/settings/api-keys") ? "page" : undefined}
-            className={`nav-link ${pathname.startsWith("/settings/api-keys") ? "nav-link-active" : ""}`}
-            href="/settings/api-keys"
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            <Box aria-hidden="true" size={17} strokeWidth={1.9} />
-            <span>API keys</span>
-          </Link>
-          <Link
-            className={`nav-link ${pathname.startsWith("/settings") && !pathname.startsWith("/settings/api-keys") ? "nav-link-active" : ""}`}
-            href="/settings"
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            <Settings aria-hidden="true" size={17} strokeWidth={1.9} />
-            <span>Organization</span>
-          </Link>
-          <Link
-            className={`nav-link ${pathname.startsWith("/profile") ? "nav-link-active" : ""}`}
-            href="/profile"
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            <UserRound aria-hidden="true" size={17} strokeWidth={1.9} />
-            <span>My profile</span>
-          </Link>
+          {navigation.map(({ label, href, icon: Icon }) => (
+            <Link
+              aria-current={isActive(href) ? "page" : undefined}
+              className={`nav-link ${isActive(href) ? "nav-link-active" : ""}`}
+              href={href}
+              key={href}
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <Icon aria-hidden="true" size={18} strokeWidth={1.9} />
+              <span>{label}</span>
+            </Link>
+          ))}
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="plan-card">
-            <div className="plan-card-icon">
-              <Activity size={15} />
-            </div>
-            <strong>Workspace data</strong>
-            <span>Metrics and configuration are loaded from your organization.</span>
-          </div>
-          <div className="sidebar-links">
-            <Link className="sidebar-help" href="/docs">
-              <CircleHelp size={16} />
-              Help &amp; documentation
-              <ArrowUpRight size={13} />
-            </Link>
-            <Link className="profile-button" href="/profile">
-              <span className="profile-avatar">{session.user.name.slice(0, 1).toUpperCase()}</span>
-              <span className="profile-copy">
-                <strong>{session.user.name}</strong>
-                <span>{session.user.email}</span>
-              </span>
-              <Settings aria-hidden="true" size={16} />
-            </Link>
-            <button
-              className="sidebar-logout"
-              disabled={logoutMutation.isPending}
-              onClick={() => logoutMutation.mutate()}
-              type="button"
-            >
-              <LogOut size={15} />
-              {logoutMutation.isPending ? "Signing out…" : "Sign out"}
-            </button>
-          </div>
+          <Link className="sidebar-help" href="/docs">
+            Help and docs
+          </Link>
+          <Link
+            className="profile-button"
+            href="/profile"
+            onClick={() => setMobileMenuOpen(false)}
+            title={session.user.email}
+          >
+            <span className="profile-avatar">{session.user.name.slice(0, 1).toUpperCase()}</span>
+            <span className="profile-copy">
+              <strong>{session.user.name}</strong>
+              <span>{session.user.email}</span>
+            </span>
+          </Link>
+          <button
+            className="sidebar-logout"
+            disabled={logoutMutation.isPending}
+            onClick={() => logoutMutation.mutate()}
+            type="button"
+          >
+            <LogOut size={16} />
+            {logoutMutation.isPending ? "Signing out…" : "Sign out"}
+          </button>
         </div>
       </aside>
 
@@ -348,13 +262,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             onClick={() => setMobileMenuOpen((open) => !open)}
             type="button"
           >
-            {mobileMenuOpen ? <X size={19} /> : <Menu size={19} />}
+            {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
-          <div className="breadcrumb">
-            <span>{session.organization.name}</span>
-            <span className="breadcrumb-separator">/</span>
-            <span className="breadcrumb-current">{pageTitle}</span>
-          </div>
+          <span className="topbar-workspace">{session.organization.name}</span>
           <div className="topbar-actions">
             <BackendStatus />
             <label className="environment-pill">
@@ -370,14 +280,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <option value="Production">Production</option>
               </select>
             </label>
-            <Link
-              aria-label="Add an integration"
-              className="button button-primary topbar-add"
-              href="/integrations/new"
-            >
-              <Plus size={16} />
-              <span>Add integration</span>
-            </Link>
           </div>
         </header>
         <main className="main-content">
@@ -386,6 +288,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               {logoutMutation.error.message}
             </Notice>
           ) : null}
+          {session.user.emailVerified === false ? <VerifyEmailBanner /> : null}
           {children}
         </main>
       </div>

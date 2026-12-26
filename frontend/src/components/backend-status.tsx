@@ -2,16 +2,15 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-type HealthResponse = { status: "ok" };
-
-async function fetchBackendHealth(): Promise<HealthResponse> {
+async function fetchBackendHealth(): Promise<{ status: "ok" }> {
   const response = await fetch("/api/health", { cache: "no-store" });
   if (!response.ok) {
     throw new Error(`Backend health request failed with status ${response.status}.`);
   }
-  return (await response.json()) as HealthResponse;
+  return (await response.json()) as { status: "ok" };
 }
 
+/** Says nothing while the server answers; speaks up when it does not. */
 export function BackendStatus() {
   const health = useQuery({
     queryKey: ["backend-health"],
@@ -19,14 +18,11 @@ export function BackendStatus() {
     refetchInterval: 30_000,
   });
 
-  const state = health.isPending ? "checking" : health.isError ? "offline" : "online";
-  const label =
-    state === "checking" ? "Checking API" : state === "online" ? "API reachable" : "API unavailable";
-
+  if (!health.isError) return null;
   return (
-    <span aria-live="polite" className={`connection-pill connection-${state}`} title={label}>
+    <span aria-live="polite" className="connection-pill connection-offline">
       <span className="connection-dot" />
-      {label}
+      Server unreachable
     </span>
   );
 }

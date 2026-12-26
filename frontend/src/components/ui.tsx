@@ -51,7 +51,7 @@ export function Notice({
 export function StatusBadge({
   status,
 }: {
-  status: IntegrationStatus | "Healthy" | "Degraded" | "Failing" | "Disabled";
+  status: IntegrationStatus | "No data";
 }) {
   const className =
     status === "Healthy"

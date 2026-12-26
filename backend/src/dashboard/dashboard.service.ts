@@ -1,7 +1,14 @@
 import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { CacheService } from "../cache/cache.service";
-import { Environment, IncidentStatus, IntegrationStatus } from "../generated/prisma/client";
+import { Environment, IncidentStatus } from "../generated/prisma/client";
+import {
+  compareHealth,
+  integrationHealth,
+  integrationsWithOpenIncidents,
+  recentCalls,
+  type Health,
+} from "../integrations/health";
 import { PrismaService } from "../database/prisma.service";
 import type { AuthenticatedUser } from "../auth/auth.types";
 
@@ -19,6 +26,7 @@ type EventBucket = {
   requests: number;
   successfulRequests: number;
   failedRequests: number;
+  p95LatencyMs: number | null;
 };
 
 type IntegrationEventStats = {
@@ -88,7 +96,7 @@ export class DashboardService {
       const integrations = await transaction.integration.findMany({
         where: { environment },
         orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-        take: 5,
+        take: 200,
         select: {
           id: true,
           name: true,
@@ -99,11 +107,9 @@ export class DashboardService {
           updatedAt: true,
         },
       });
-      const integrationStatusCounts = await transaction.integration.groupBy({
-        by: ["status"],
-        where: { environment },
-        _count: { _all: true },
-      });
+      // Health always looks at the last 24 hours, whatever range the charts show.
+      const lastDay = await recentCalls(transaction);
+      const withIncidents = await integrationsWithOpenIncidents(transaction);
       const activeIncidentCount = await transaction.incident.count({
         where: { environment, status: { not: IncidentStatus.RESOLVED } },
       });
@@ -153,6 +159,8 @@ export class DashboardService {
           SELECT
             date_trunc(${bucketUnit}, timestamp) AS bucket,
             COUNT(*)::int AS requests,
+            percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms)
+              FILTER (WHERE latency_ms IS NOT NULL) AS "p95LatencyMs",
             COUNT(*) FILTER (
               WHERE status_code >= 200 AND status_code < 400 AND error_type IS NULL
             )::int AS "successfulRequests",
@@ -184,25 +192,30 @@ export class DashboardService {
 
       const aggregate = aggregateRows[0];
       const integrationStats = new Map(integrationStatsRows.map((row) => [row.integrationId, row]));
-      const countIntegrationsWithStatus = (status: IntegrationStatus) =>
-        integrationStatusCounts.find((row) => row.status === status)?._count._all ?? 0;
-      const totalIntegrations = integrationStatusCounts.reduce(
-        (total, row) => total + row._count._all,
-        0,
-      );
-      const integrationsWithMetrics = integrations.map((integration) => {
-        const stats = integrationStats.get(integration.id);
-        const requests = stats?.requests ?? 0;
-        const classifiedRequests = (stats?.successfulRequests ?? 0) + (stats?.failedRequests ?? 0);
-        return {
-          ...integration,
-          successRatePercent: stats
-            ? percentage(stats.successfulRequests, classifiedRequests)
-            : null,
-          requestCount: requests,
-          averageLatencyMs: stats?.averageLatencyMs ?? null,
-        };
-      });
+      const integrationsWithMetrics = integrations
+        .map((integration) => {
+          const stats = integrationStats.get(integration.id);
+          const classifiedRequests =
+            (stats?.successfulRequests ?? 0) + (stats?.failedRequests ?? 0);
+          const recent = lastDay.get(integration.id);
+          return {
+            ...integration,
+            status: integrationHealth({
+              status: integration.status,
+              successes: recent?.successes ?? 0,
+              failures: recent?.failures ?? 0,
+              openIncident: withIncidents.has(integration.id),
+            }),
+            successRatePercent: stats
+              ? percentage(stats.successfulRequests, classifiedRequests)
+              : null,
+            requestCount: stats?.requests ?? 0,
+            averageLatencyMs: stats?.averageLatencyMs ?? null,
+          };
+        })
+        .sort(compareHealth);
+      const countIntegrationsWithStatus = (status: Health) =>
+        integrationsWithMetrics.filter((integration) => integration.status === status).length;
 
       return {
         organization,
@@ -210,10 +223,10 @@ export class DashboardService {
         range,
         generatedAt: new Date().toISOString(),
         metrics: {
-          totalIntegrations,
-          healthyIntegrations: countIntegrationsWithStatus(IntegrationStatus.HEALTHY),
-          degradedIntegrations: countIntegrationsWithStatus(IntegrationStatus.DEGRADED),
-          failingIntegrations: countIntegrationsWithStatus(IntegrationStatus.FAILING),
+          totalIntegrations: integrations.length,
+          healthyIntegrations: countIntegrationsWithStatus("HEALTHY"),
+          degradedIntegrations: countIntegrationsWithStatus("DEGRADED"),
+          failingIntegrations: countIntegrationsWithStatus("FAILING"),
           activeIncidents: activeIncidentCount,
           requestCount: aggregate?.requests ?? 0,
           errorRatePercent: aggregate?.errorRatePercent ?? null,
@@ -228,9 +241,12 @@ export class DashboardService {
             failedRequests: bucket.failedRequests,
             successPercent: percentage(bucket.successfulRequests, classifiedRequests),
             errorPercent: percentage(bucket.failedRequests, classifiedRequests),
+            requests: bucket.requests,
+            p95LatencyMs: bucket.p95LatencyMs,
           };
         }),
-        integrations: integrationsWithMetrics,
+        // The ones that need attention come first.
+        integrations: integrationsWithMetrics.slice(0, 8),
         incidents: incidents.map((incident) => ({
           id: incident.id,
           title: incident.title,

@@ -83,20 +83,22 @@ export function otpauthUrl(secret: string, email: string): string {
   return `otpauth://totp/${label}?secret=${secret}&issuer=Integris`;
 }
 
-const encryptionKey = (key: string) => createHash("sha256").update(`totp:${key}`).digest();
+/** A different purpose gives a different key, so one secret is never used two ways. */
+const encryptionKey = (key: string, purpose: string) =>
+  createHash("sha256").update(`${purpose}:${key}`).digest();
 
 /** AES-256-GCM, so a copy of the database alone cannot generate codes. */
-export function encryptSecret(secret: string, key: string): string {
+export function encryptSecret(secret: string, key: string, purpose = "totp"): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(key), iv);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(key, purpose), iv);
   const encrypted = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
   return [iv, cipher.getAuthTag(), encrypted].map((part) => part.toString("base64url")).join(".");
 }
 
-export function decryptSecret(value: string, key: string): string {
+export function decryptSecret(value: string, key: string, purpose = "totp"): string {
   const [iv, tag, encrypted] = value.split(".").map((part) => Buffer.from(part, "base64url"));
   if (!iv || !tag || !encrypted) throw new Error("Invalid encrypted secret.");
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(key), iv, { authTagLength: 16 });
+  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(key, purpose), iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
 }

@@ -10,6 +10,8 @@ import { ClickHouseService } from "../analytics/clickhouse.service";
 import { EventsService } from "../events/events.service";
 import { DeadLetterService } from "./dead-letter.service";
 import { EventProcessor } from "./event.processor";
+import { MailModule } from "../mail/mail.module";
+import { NotificationDispatcher } from "./notification-dispatcher.service";
 import { RetentionService } from "./retention.service";
 
 @Module({
@@ -18,6 +20,7 @@ import { RetentionService } from "./retention.service";
     PrismaModule,
     CacheModule,
     KafkaModule,
+    MailModule,
   ],
   providers: [
     EventsService,
@@ -28,6 +31,7 @@ import { RetentionService } from "./retention.service";
     ClickHouseService,
     AnalyticsExporter,
     RetentionService,
+    NotificationDispatcher,
   ],
 })
 export class WorkerModule {}

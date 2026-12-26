@@ -1,0 +1,125 @@
+name: Deploy
+
+# Staging follows every change to main. Production waits for a person to approve it in GitHub
+# (Settings > Environments > production > Required reviewers). Rolling back means running this
+# workflow by hand with the earlier tag; the images are kept, so nothing is rebuilt.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag (a commit id) to release. Leave empty to build the current commit."
+        required: false
+      environment:
+        description: "Where to release"
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+  id-token: write # lets the job prove who it is to AWS, so no AWS keys are stored in GitHub
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'staging' }}
+  cancel-in-progress: false # never stop a release halfway
+
+env:
+  AWS_REGION: ap-south-1
+
+jobs:
+  checks:
+    # The same checks as for a pull request, once more on the exact commit being released.
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: checks
+    if: github.event.inputs.tag == ''
+    runs-on: ubuntu-latest
+    environment: staging
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        run: echo "tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push the API and worker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: ${{ vars.BACKEND_REPO }}:${{ steps.tag.outputs.tag }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+          provenance: false
+      - name: Build and push the web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: frontend/Dockerfile
+          push: true
+          # Same name in every environment, so one image runs everywhere (see the Terraform platform module).
+          build-args: NEXT_PUBLIC_API_URL=http://api.integris.internal:3001
+          tags: ${{ vars.FRONTEND_REPO }}:${{ steps.tag.outputs.tag }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+          provenance: false
+
+  staging:
+    needs: [build]
+    if: always() && !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && (github.event.inputs.environment || 'staging') == 'staging'))
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Release
+        env:
+          CLUSTER: ${{ vars.CLUSTER }}
+          BACKEND_REPO: ${{ vars.BACKEND_REPO }}
+          FRONTEND_REPO: ${{ vars.FRONTEND_REPO }}
+          MIGRATE_FAMILY: ${{ vars.MIGRATE_FAMILY }}
+          SUBNETS: ${{ vars.SUBNETS }}
+          SECURITY_GROUP: ${{ vars.SECURITY_GROUP }}
+        run: infrastructure/scripts/deploy.sh staging "${{ github.event.inputs.tag || needs.build.outputs.tag }}"
+      - name: Smoke test
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: infrastructure/scripts/smoke-test.sh "$APP_URL"
+
+  production:
+    needs: [build, staging]
+    if: always() && !cancelled() && needs.staging.result == 'success' && (github.event_name == 'push' || github.event.inputs.environment == 'production')
+    runs-on: ubuntu-latest
+    # Waits here until a reviewer approves.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Release
+        env:
+          CLUSTER: ${{ vars.CLUSTER }}
+          BACKEND_REPO: ${{ vars.BACKEND_REPO }}
+          FRONTEND_REPO: ${{ vars.FRONTEND_REPO }}
+          MIGRATE_FAMILY: ${{ vars.MIGRATE_FAMILY }}
+          SUBNETS: ${{ vars.SUBNETS }}
+          SECURITY_GROUP: ${{ vars.SECURITY_GROUP }}
+        run: infrastructure/scripts/deploy.sh production "${{ github.event.inputs.tag || needs.build.outputs.tag }}"
+      - name: Smoke test
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: infrastructure/scripts/smoke-test.sh "$APP_URL"

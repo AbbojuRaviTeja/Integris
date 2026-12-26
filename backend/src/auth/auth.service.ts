@@ -15,6 +15,8 @@ import {
 } from "node:crypto";
 import { isUUID } from "class-validator";
 import { PrismaService } from "../database/prisma.service";
+import { AccountSecurityService } from "./account-security.service";
+import { AuditService } from "../audit/audit.service";
 import { LoginThrottleService } from "./login-throttle.service";
 import { derivePasswordKey, dummyPasswordSalt, hashPassword, verifyPassword } from "./password";
 import { TwoFactorService } from "./two-factor.service";
@@ -40,6 +42,8 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly loginThrottle: LoginThrottleService,
     private readonly twoFactor: TwoFactorService,
+    private readonly accountSecurity: AccountSecurityService,
+    private readonly audit: AuditService,
     config: ConfigService,
   ) {
     const secret = config.getOrThrow<string>("JWT_ACCESS_SECRET");
@@ -102,9 +106,12 @@ export class AuthService {
     }
 
     const user = { id: userId, email, name };
-    return this.prisma.withOrganization(organization.id, (transaction) =>
+    const session = await this.prisma.withOrganization(organization.id, (transaction) =>
       this.createTokenResponse(transaction, user, organization, "OWNER"),
     );
+    // In the background: signing up should not wait for the mail server.
+    void this.accountSecurity.sendVerification(userId).catch(() => undefined);
+    return session;
   }
 
   async login(
@@ -168,7 +175,7 @@ export class AuthService {
       throw new UnauthorizedException("Invalid email or password.");
     }
 
-    return this.prisma.withOrganization(organization.id, (transaction) =>
+    const session = await this.prisma.withOrganization(organization.id, (transaction) =>
       this.createTokenResponse(
         transaction,
         { id: user.id, email: user.email, name: user.name },
@@ -176,6 +183,14 @@ export class AuthService {
         membership.role,
       ),
     );
+    await this.audit.record({
+      organizationId: organization.id,
+      actorId: user.id,
+      action: "auth.signed_in",
+      resourceType: "user",
+      resourceId: user.id,
+    });
+    return session;
   }
 
   /**
@@ -203,7 +218,7 @@ export class AuthService {
 
       const user = await transaction.user.findUnique({
         where: { id: userId },
-        select: { id: true, email: true, name: true },
+        select: { id: true, email: true, name: true, sessionsRevokedAt: true },
       });
       const organization = await transaction.organization.findUnique({
         where: { id: organizationId },
@@ -213,14 +228,22 @@ export class AuthService {
         where: { organizationId_userId: { organizationId, userId } },
         select: { role: true },
       });
-      if (!user || !organization || !membership) {
+      // A password change or "sign out everywhere" ends every sign-in made before it.
+      const revoked = user?.sessionsRevokedAt && stored.createdAt <= user.sessionsRevokedAt;
+      if (!user || !organization || !membership || revoked) {
         await this.revokeFamily(transaction, familyId);
         return null;
       }
-      return this.createTokenResponse(transaction, user, organization, membership.role, {
-        familyId,
-        expiresAt,
-      });
+      return this.createTokenResponse(
+        transaction,
+        { id: user.id, email: user.email, name: user.name },
+        organization,
+        membership.role,
+        {
+          familyId,
+          expiresAt,
+        },
+      );
     });
 
     if (!session) {
@@ -241,7 +264,7 @@ export class AuthService {
     return this.prisma.withOrganization(organizationId, async (transaction) => {
       const user = await transaction.user.findUnique({
         where: { id: userId },
-        select: { id: true, email: true, name: true },
+        select: { id: true, email: true, name: true, emailVerifiedAt: true },
       });
       const organization = await transaction.organization.findUnique({
         where: { id: organizationId },
@@ -256,7 +279,12 @@ export class AuthService {
       if (!user || !organization || !membership) {
         throw new UnauthorizedException("Authentication is required.");
       }
-      return { user, organization, role: membership.role };
+      const { emailVerifiedAt, ...identity } = user;
+      return {
+        user: { ...identity, emailVerified: emailVerifiedAt !== null },
+        organization,
+        role: membership.role,
+      };
     });
   }
 
@@ -394,6 +422,7 @@ export class AuthService {
       sub: user.id,
       org: organization.id,
       iat: issuedAt,
+      iatMs: Date.now(),
       exp: issuedAt + accessTokenLifetimeSeconds,
       iss: "integris-api",
       aud: "integris-web",

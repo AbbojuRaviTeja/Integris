@@ -8,5 +8,6 @@ import { ClickHouseService } from "./clickhouse.service";
   imports: [AuthModule],
   controllers: [AnalyticsController],
   providers: [AnalyticsService, ClickHouseService],
+  exports: [ClickHouseService],
 })
 export class AnalyticsModule {}

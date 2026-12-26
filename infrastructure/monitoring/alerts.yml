@@ -1,0 +1,95 @@
+# Alerts follow docs/operations/slo.md. The numbers are starting targets, not promises.
+# "Page" means someone should look now; "ticket" means it can wait for working hours.
+groups:
+  - name: integris-slo
+    rules:
+      # Share of accepted ingestion requests that failed on our side (5xx). 4xx and 429 are the
+      # caller's doing and do not count.
+      - record: integris:ingest_error_ratio:rate5m
+        expr: |
+          sum(rate(integris_http_requests_total{route="/v1/events/ingest",status=~"5.."}[5m]))
+          / clamp_min(sum(rate(integris_http_requests_total{route="/v1/events/ingest"}[5m])), 1e-9)
+      - record: integris:ingest_error_ratio:rate1h
+        expr: |
+          sum(rate(integris_http_requests_total{route="/v1/events/ingest",status=~"5.."}[1h]))
+          / clamp_min(sum(rate(integris_http_requests_total{route="/v1/events/ingest"}[1h])), 1e-9)
+      - record: integris:ingest_error_ratio:rate6h
+        expr: |
+          sum(rate(integris_http_requests_total{route="/v1/events/ingest",status=~"5.."}[6h]))
+          / clamp_min(sum(rate(integris_http_requests_total{route="/v1/events/ingest"}[6h])), 1e-9)
+      - record: integris:processing_failure_ratio:rate1h
+        expr: |
+          sum(rate(integris_event_batches_processed_total{result="failure"}[1h]))
+          / clamp_min(sum(rate(integris_event_batches_processed_total[1h])), 1e-9)
+      - record: integris:dashboard_p95_seconds:rate5m
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(integris_http_request_duration_seconds_bucket{route=~"/v1/dashboard.*"}[5m])))
+      - record: integris:event_delay_p95_seconds:rate5m
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(integris_event_processing_delay_seconds_bucket[5m])))
+
+      - alert: IngestionBudgetBurningFast
+        # 99.9% target leaves 0.1% of requests. Burning 14x faster than allowed for 1h would
+        # use 2% of a 30-day budget in one hour.
+        expr: integris:ingest_error_ratio:rate5m > (14.4 * 0.001) and integris:ingest_error_ratio:rate1h > (14.4 * 0.001)
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: Ingestion is failing fast enough to use up the monthly error budget within days.
+      - alert: IngestionBudgetBurningSlowly
+        expr: integris:ingest_error_ratio:rate6h > (6 * 0.001)
+        for: 30m
+        labels: { severity: ticket }
+        annotations:
+          summary: Ingestion has been failing steadily for hours.
+      - alert: EventProcessingFailing
+        expr: integris:processing_failure_ratio:rate1h > 0.001
+        for: 15m
+        labels: { severity: page }
+        annotations:
+          summary: More than 0.1% of event batches are failing for good (they go to the failed events list).
+      - alert: DashboardSlow
+        expr: integris:dashboard_p95_seconds:rate5m > 0.5
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: The dashboard's 95th percentile response time is above 500 ms.
+      - alert: EventsReachDetectionSlowly
+        expr: integris:event_delay_p95_seconds:rate5m > 30
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: Events take more than 30 seconds (95th percentile) to be stored and checked for incidents.
+
+  - name: integris-health
+    rules:
+      - alert: ApiDown
+        expr: up{job="integris-api"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations: { summary: Prometheus cannot reach the API's metrics. }
+      - alert: WorkerDown
+        expr: up{job="integris-worker"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations: { summary: Prometheus cannot reach the worker. Events are accepted but not processed. }
+      - alert: QueueBacklog
+        expr: integris_queue_jobs{state="waiting"} > 1000
+        for: 10m
+        labels: { severity: page }
+        annotations: { summary: More than 1000 batches have been waiting for over 10 minutes. }
+      - alert: FailedBatchesPiling
+        expr: integris_queue_jobs{state="failed"} > 0
+        for: 30m
+        labels: { severity: ticket }
+        annotations: { summary: Batches have failed and are waiting to be copied to the failed events list. }
+      - alert: NotificationsFailing
+        expr: sum(rate(integris_notifications_total{result="error"}[15m])) > 0 and sum(rate(integris_notifications_total{result="sent"}[15m])) == 0
+        for: 15m
+        labels: { severity: ticket }
+        annotations: { summary: Notifications are failing and none are getting through. }
+      - alert: ApiProcessMemoryHigh
+        expr: integris_node_process_resident_memory_bytes{job="integris-api"} > 1.2e9
+        for: 15m
+        labels: { severity: ticket }
+        annotations: { summary: The API uses more than 1.2 GB of memory. }

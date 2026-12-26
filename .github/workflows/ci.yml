@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -60,6 +61,8 @@ jobs:
               -e "s/replace-with-migration-password/ci-migration-password/g" \
               -e "s/^JWT_ACCESS_SECRET=.*/JWT_ACCESS_SECRET=$(openssl rand -hex 32)/" \
               .env.example > .env
+          # Test-only: relaxed rate limits and captured mail, so suites can register many accounts.
+          printf 'RATE_LIMIT_REGISTER=100000\nRATE_LIMIT_PASSWORD_RESET=100000\nRATE_LIMIT_VERIFY_EMAIL=100000\nRATE_LIMIT_SENSITIVE=100000\nRATE_LIMIT_GENERAL=1000000\nMAIL_CAPTURE_FILE=.mail-capture.jsonl\nALLOW_PRIVATE_OUTBOUND=true\nGITHUB_API_URL=http://127.0.0.1:39001\nSTRIPE_WEBHOOK_SECRET=whsec_test_secret\nSTRIPE_PRICE_STARTER=price_test_starter\nSTRIPE_PRICE_GROWTH=price_test_growth\n' >> .env
 
       - name: Start PostgreSQL and Redis
         run: |

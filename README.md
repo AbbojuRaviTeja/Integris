@@ -37,7 +37,7 @@ Integris is an API integration failure intelligence platform that monitors third
 
 ## Frontend Status
 
-The Next.js frontend includes public pages, backend-backed registration/sign-in, and API-backed workflows for integrations/endpoints, incidents, organization settings, members/invitations, API keys, profile, and schema history. Dashboard metrics and integration health derive from ingested telemetry; no values are fabricated when event data is absent.
+The Next.js frontend includes public pages, backend-backed registration/sign-in, and API-backed workflows for integrations/endpoints, incidents, organization settings, members/invitations, API keys, profile, and schema history. The sidebar has Overview, Integrations, Incidents, Analytics and Settings; API keys, failed events, response changes and the profile are under Settings. Dashboard metrics and integration health come from ingested events. An integration shows **Degraded** when at least 5% of its calls in the last 24 hours failed and **Failing** at 50% (judged only from 10 calls up), or when an unresolved incident says so; one that has sent nothing yet shows **No data**.
 
 Provider polling is not performed. Applications send telemetry to `POST /v1/events/ingest` using an API key with the `events:write` scope, either directly or with the [Node.js SDK](packages/sdk-node/README.md). The API queues events in Redis and the [worker](worker/README.md) processes them, deduplicating organization event IDs and deterministically grouping failures into incidents. Each API key is limited to `INGEST_RATE_LIMIT_PER_MINUTE` events (default 6000).
 

@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { createHash, randomBytes } from "node:crypto";
+import { AuditService } from "../audit/audit.service";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { PrismaService } from "../database/prisma.service";
 import { organizationAdministrators, requireRoles } from "../common/authorization";
@@ -30,7 +31,10 @@ function generateKey() {
 
 @Injectable()
 export class ApiKeysService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async list(auth: AuthenticatedUser) {
     requireRoles(auth, organizationAdministrators);
@@ -62,6 +66,14 @@ export class ApiKeysService {
         select: apiKeyFields,
       }),
     );
+    await this.audit.record({
+      organizationId: auth.organizationId,
+      actorId: auth.userId,
+      action: "api_key.created",
+      resourceType: "api_key",
+      resourceId: record.id,
+      details: { name: record.name, scopes: record.scopes.join(" ") },
+    });
     return { ...record, key: rawKey };
   }
 
@@ -108,6 +120,14 @@ export class ApiKeysService {
         select: apiKeyFields,
       });
     });
+    await this.audit.record({
+      organizationId: auth.organizationId,
+      actorId: auth.userId,
+      action: "api_key.rotated",
+      resourceType: "api_key",
+      resourceId: keyId,
+      details: { newKeyId: record.id },
+    });
     return { ...record, key: rawKey };
   }
 
@@ -132,5 +152,12 @@ export class ApiKeysService {
       }
       throw new ConflictException("API key has already been revoked.");
     }
+    await this.audit.record({
+      organizationId: auth.organizationId,
+      actorId: auth.userId,
+      action: "api_key.revoked",
+      resourceType: "api_key",
+      resourceId: keyId,
+    });
   }
 }

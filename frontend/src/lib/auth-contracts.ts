@@ -19,6 +19,7 @@ export const authSessionSchema = z.object({
     id: z.string().uuid(),
     email: z.string().email(),
     name: z.string(),
+    emailVerified: z.boolean().optional(),
   }),
   organization: z.object({
     id: z.string().uuid(),

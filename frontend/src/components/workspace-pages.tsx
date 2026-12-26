@@ -30,14 +30,16 @@ import {
   EmptyState,
   FieldError,
   Notice,
-  PageHeader,
 } from "@/components/ui";
+import { SettingsLayout } from "@/components/settings-layout";
 import { ResponseVersions } from "@/components/response-versions";
 import { TwoFactorCard } from "@/components/two-factor-card";
+import { SecurityCard } from "@/components/security-card";
+import { DeleteWorkspaceCard } from "@/components/delete-workspace-card";
 
 const organizationSchema = z.object({
   name: z.string().trim().min(2, "Organization name must have at least 2 characters.").max(60),
-  slug: z.string().trim().min(2, "Workspace slug must have at least 2 characters.").max(48)
+  slug: z.string().trim().min(2, "The short name must have at least 2 characters.").max(48)
     .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Use lowercase letters, numbers, and hyphens."),
 });
 const inviteSchema = z.object({
@@ -50,6 +52,10 @@ const profileSchema = z.object({
 });
 
 const roleLabels = { OWNER: "Owner", ADMIN: "Admin", DEVELOPER: "Developer", VIEWER: "Viewer" } as const;
+const scopeLabels: Record<string, string> = {
+  "events:write": "Send calls",
+  "integrations:read": "Read integrations",
+};
 const queryKeys = {
   organization: ["organization"],
   members: ["organization-members"],
@@ -58,16 +64,6 @@ const queryKeys = {
   profile: ["profile"],
   schemaHistory: ["schema-history"],
 };
-
-function SettingsNavigation({ current }: { current: "organization" | "api-keys" | "profile" }) {
-  return (
-    <nav aria-label="Settings navigation" className="settings-nav">
-      <Link aria-current={current === "organization" ? "page" : undefined} href="/settings">Organization</Link>
-      <Link aria-current={current === "api-keys" ? "page" : undefined} href="/settings/api-keys">API keys</Link>
-      <Link aria-current={current === "profile" ? "page" : undefined} href="/profile">My profile</Link>
-    </nav>
-  );
-}
 
 function QueryError({ message, retry }: { message: string; retry: () => void }) {
   return (
@@ -146,23 +142,19 @@ export function OrganizationSettingsPage() {
   }
   if (organizationQuery.isError || membersQuery.isError || invitationsQuery.isError) {
     const error = organizationQuery.error ?? membersQuery.error ?? invitationsQuery.error;
-    return <div className="page-stack"><PageHeader title="Organization settings" /><QueryError message={error?.message ?? "Workspace settings are unavailable."} retry={() => {
+    return <SettingsLayout title="Organization"><QueryError message={error?.message ?? "Workspace settings are unavailable."} retry={() => {
       void organizationQuery.refetch(); void membersQuery.refetch(); void invitationsQuery.refetch();
-    }} /></div>;
+    }} /></SettingsLayout>;
   }
 
   const activeInvitations = invitationsQuery.data.filter((invitation) => !invitation.acceptedAt && !invitation.revokedAt);
 
   return (
-    <div className="page-stack">
-      <PageHeader description="Manage your organization, member access, and invitations." eyebrow="WORKSPACE" title="Organization settings" />
+    <SettingsLayout title="Organization">
       {saveOrganization.isSuccess ? <Notice variant="success">Organization details saved.</Notice> : null}
       <MutationError error={saveOrganization.error ?? inviteMember.error ?? changeRole.error ?? deleteMember.error ?? deleteInvitation.error} />
-      <div className="settings-layout">
-        <SettingsNavigation current="organization" />
-        <div className="settings-content">
           <section className="settings-card">
-            <div className="settings-card-header"><h2>General</h2><p>Update your organization name and workspace slug.</p></div>
+            <div className="settings-card-header"><h2>General</h2></div>
             <form className="form-grid" noValidate onSubmit={organizationForm.handleSubmit((values) => saveOrganization.mutate(values))}>
               <div className="form-field">
                 <label htmlFor="organization-name">Organization name</label>
@@ -170,12 +162,12 @@ export function OrganizationSettingsPage() {
                 <FieldError>{organizationForm.formState.errors.name?.message}</FieldError>
               </div>
               <div className="form-field">
-                <label htmlFor="organization-slug">Workspace slug</label>
+                <label htmlFor="organization-slug">Short name used in links</label>
                 <input id="organization-slug" {...organizationForm.register("slug")} />
                 <FieldError>{organizationForm.formState.errors.slug?.message}</FieldError>
               </div>
               <div className="form-footer form-field-wide">
-                <span className="form-footnote">Changes apply to this organization.</span>
+                
                 <button className="button button-primary" disabled={saveOrganization.isPending} type="submit">
                   {saveOrganization.isPending ? "Saving…" : "Save changes"}
                 </button>
@@ -184,7 +176,7 @@ export function OrganizationSettingsPage() {
           </section>
 
           <section className="settings-card">
-            <div className="settings-card-header"><h2>Members &amp; roles</h2><p>Manage organization access and role assignments.</p></div>
+            <div className="settings-card-header"><h2>People</h2></div>
             <form className="inline-form invite-form" noValidate onSubmit={inviteForm.handleSubmit((values) => inviteMember.mutate(values))}>
               <div className="form-field">
                 <label htmlFor="invite-email">Invite by email</label>
@@ -248,15 +240,14 @@ export function OrganizationSettingsPage() {
             ) : null}
             <div className="role-summary"><Shield size={15} /><span><strong>Roles:</strong> Owner (full control), Admin (members and integrations), Developer (integrations and incidents), Viewer (read only).</span></div>
           </section>
-        </div>
-      </div>
+      {organizationQuery.data ? <DeleteWorkspaceCard workspaceName={organizationQuery.data.name} /> : null}
       <ConfirmDialog confirmLabel="Remove member" description={`Remove ${memberToRemove?.email ?? "this member"} from the organization?`} destructive
         onCancel={() => setMemberToRemove(null)} onConfirm={() => memberToRemove && deleteMember.mutate(memberToRemove.id)}
         open={Boolean(memberToRemove)} title="Remove member" />
       <ConfirmDialog confirmLabel="Revoke invitation" description={`Revoke the invitation for ${invitationToRevoke?.email ?? "this member"}?`} destructive
         onCancel={() => setInvitationToRevoke(null)} onConfirm={() => invitationToRevoke && deleteInvitation.mutate(invitationToRevoke.id)}
         open={Boolean(invitationToRevoke)} title="Revoke invitation" />
-    </div>
+    </SettingsLayout>
   );
 }
 
@@ -301,23 +292,18 @@ export function ApiKeysPage() {
   }
 
   if (keysQuery.isPending) return <div className="page-stack"><div className="dashboard-loading" role="status">Loading API keys…</div></div>;
-  if (keysQuery.isError) return <div className="page-stack"><PageHeader title="API keys" /><QueryError message={keysQuery.error.message} retry={() => void keysQuery.refetch()} /></div>;
+  if (keysQuery.isError) return <SettingsLayout title="API keys"><QueryError message={keysQuery.error.message} retry={() => void keysQuery.refetch()} /></SettingsLayout>;
 
   return (
-    <div className="page-stack">
-      <PageHeader description="Create and revoke credentials used to access the Integris APIs." eyebrow="DEVELOPER TOOLS" title="API keys" />
-      <Notice title="Treat keys like passwords" variant="warning">A new key is shown only once. Copy and store it securely; Integris stores only its hash.</Notice>
+    <SettingsLayout description="Your app uses a key to send its calls to Integris." title="API keys">
       <MutationError error={createKey.error ?? rotateKey.error ?? deleteKey.error} />
-      <div className="settings-layout">
-        <SettingsNavigation current="api-keys" />
-        <div className="settings-content">
           <section className="settings-card">
-            <div className="settings-card-header"><h2>Create an API key</h2><p>Grant only the scopes required by your integration.</p></div>
+            <div className="settings-card-header"><h2>New key</h2><p>It is shown only once, so copy it straight away.</p></div>
             <div className="key-create-form">
-              <div className="form-field"><label htmlFor="key-name">Key name</label><input id="key-name" maxLength={50} onChange={(event) => setKeyName(event.target.value)} placeholder="e.g. Production telemetry" value={keyName} /></div>
-              <fieldset className="scope-fieldset"><legend>Scopes</legend>
+              <div className="form-field"><label htmlFor="key-name">Key name</label><input id="key-name" maxLength={50} onChange={(event) => setKeyName(event.target.value)} placeholder="e.g. Production server" value={keyName} /></div>
+              <fieldset className="scope-fieldset"><legend>This key can</legend>
                 {["events:write", "integrations:read"].map((scope) => (
-                  <label className="checkbox-label" key={scope}><input checked={selectedScopes.includes(scope)} onChange={() => toggleScope(scope)} type="checkbox" /><span>{scope}</span></label>
+                  <label className="checkbox-label" key={scope}><input checked={selectedScopes.includes(scope)} onChange={() => toggleScope(scope)} type="checkbox" /><span>{scopeLabels[scope] ?? scope}</span></label>
                 ))}
               </fieldset>
               <div className="form-field"><label htmlFor="key-expiration">Expiration</label>
@@ -340,17 +326,17 @@ export function ApiKeysPage() {
             {copyMessage ? <p aria-live="polite" className="form-help">{copyMessage}</p> : null}
           </section>
           <section className="settings-card">
-            <div className="settings-card-header"><h2>API keys</h2><p>Revoked and expired keys remain listed for auditability.</p></div>
+            <div className="settings-card-header"><h2>Your keys</h2></div>
             {keysQuery.data.length ? <div className="api-key-list">
               {keysQuery.data.map((key) => {
                 return <div className="api-key-row" key={key.id}>
                   <div className="api-key-main"><strong>{key.name}</strong><code>{key.prefix}…</code>
-                    <span className="api-key-scopes">{key.scopes.join(" · ")}</span>
+                    <span className="api-key-scopes">{key.scopes.map((scope) => scopeLabels[scope] ?? scope).join(" · ")}</span>
                     <span className="api-key-scopes">{key.expiresAt ? `Expires ${new Date(key.expiresAt).toLocaleDateString()}` : "No expiration"}</span>
                     {key.lastUsedAt ? <span className="api-key-scopes">Last used {new Date(key.lastUsedAt).toLocaleString()}</span> : null}
                   </div>
                   <span className="api-key-meta">{new Date(key.createdAt).toLocaleDateString()}</span>
-                  <span className={`api-key-meta ${key.revokedAt ? "key-revoked" : ""}`}>{key.revokedAt ? "Revoked" : "Not revoked"}</span>
+                  <span className={`api-key-meta ${key.revokedAt ? "key-revoked" : ""}`}>{key.revokedAt ? "Revoked" : "Active"}</span>
                   {!key.revokedAt && !key.rotatedAt && (!key.expiresAt || new Date(key.expiresAt) > new Date()) ? (
                     <button aria-label={`Rotate ${key.name}`} className="button button-secondary" disabled={rotateKey.isPending} onClick={() => setKeyToRotate(key)} type="button">Rotate</button>
                   ) : <span className="api-key-meta">{key.rotatedAt ? "Rotated" : ""}</span>}
@@ -359,18 +345,16 @@ export function ApiKeysPage() {
                   )}
                 </div>;
               })}
-            </div> : <EmptyState description="Create a server-side API key to ingest telemetry or read integrations." icon={<KeyRound size={20} />} title="No API keys yet" />}
+            </div> : <EmptyState description="Create one to start sending calls." icon={<KeyRound size={20} />} title="No API keys yet" />}
           </section>
-          <Link className="text-link" href="/docs">Read API documentation <ArrowUpRight size={14} /></Link>
-        </div>
-      </div>
+          <Link className="text-link" href="/docs">How to use a key <ArrowUpRight size={14} /></Link>
       <ConfirmDialog confirmLabel="Rotate key" description={`Create a new key to replace ${keyToRotate?.name ?? "this API key"}? The old key keeps working for up to 24 hours.`}
         onCancel={() => setKeyToRotate(null)} onConfirm={() => keyToRotate && !rotateKey.isPending && rotateKey.mutate(keyToRotate.id)}
         open={Boolean(keyToRotate)} title="Rotate API key" />
       <ConfirmDialog confirmLabel="Revoke key" description={`Revoke ${keyToRevoke?.name ?? "this API key"}? Applications using it will no longer be able to authenticate.`} destructive
         onCancel={() => setKeyToRevoke(null)} onConfirm={() => keyToRevoke && deleteKey.mutate(keyToRevoke.id)}
         open={Boolean(keyToRevoke)} title="Revoke API key" />
-    </div>
+    </SettingsLayout>
   );
 }
 
@@ -391,54 +375,48 @@ export function ProfilePage() {
   useEffect(() => { if (profileQuery.data) form.reset(profileQuery.data); }, [form, profileQuery.data]);
 
   if (profileQuery.isPending) return <div className="page-stack"><div className="dashboard-loading" role="status">Loading profile…</div></div>;
-  if (profileQuery.isError) return <div className="page-stack"><PageHeader title="My profile" /><QueryError message={profileQuery.error.message} retry={() => void profileQuery.refetch()} /></div>;
+  if (profileQuery.isError) return <SettingsLayout title="My profile"><QueryError message={profileQuery.error.message} retry={() => void profileQuery.refetch()} /></SettingsLayout>;
   const profile = profileQuery.data;
 
   return (
-    <div className="page-stack">
-      <PageHeader description="Manage the personal details associated with your account." eyebrow="ACCOUNT" title="My profile" />
+    <SettingsLayout title="My profile">
       <MutationError error={saveProfile.error} />
       {saveProfile.isSuccess ? <Notice variant="success">Profile saved.</Notice> : null}
-      <div className="settings-layout">
-        <SettingsNavigation current="profile" />
-        <div className="settings-content">
         <section className="settings-card">
           <div className="profile-summary"><span className="profile-avatar-large">{profile.name.slice(0, 1).toUpperCase()}</span><div><h2>{profile.name}</h2><p>{profile.email}</p></div></div>
           <form className="form-grid" noValidate onSubmit={form.handleSubmit((values) => saveProfile.mutate(values))}>
             <div className="form-field"><label htmlFor="profile-name">Full name</label><input autoComplete="name" id="profile-name" {...form.register("name")} /><FieldError>{form.formState.errors.name?.message}</FieldError></div>
             <div className="form-field"><label htmlFor="profile-email">Email address</label><input autoComplete="email" id="profile-email" type="email" {...form.register("email")} /><FieldError>{form.formState.errors.email?.message}</FieldError></div>
-            <div className="form-footer form-field-wide"><span className="form-footnote">Password and authentication settings are managed separately.</span><button className="button button-primary" disabled={saveProfile.isPending} type="submit">{saveProfile.isPending ? "Saving…" : "Save profile"}</button></div>
+            <div className="form-footer form-field-wide"><button className="button button-primary" disabled={saveProfile.isPending} type="submit">{saveProfile.isPending ? "Saving…" : "Save profile"}</button></div>
           </form>
         </section>
+        <SecurityCard />
         <TwoFactorCard />
-        </div>
-      </div>
-    </div>
+    </SettingsLayout>
   );
 }
 
 export function SchemaHistoryPage() {
   const historyQuery = useQuery({ queryKey: queryKeys.schemaHistory, queryFn: fetchSchemaHistory });
-  if (historyQuery.isPending) return <div className="page-stack"><div className="dashboard-loading" role="status">Loading schema history…</div></div>;
-  if (historyQuery.isError) return <div className="page-stack"><PageHeader description="Review integration configuration version history." eyebrow="INTEGRATIONS" title="Schema history" /><QueryError message={historyQuery.error.message} retry={() => void historyQuery.refetch()} /></div>;
+  if (historyQuery.isPending) return <SettingsLayout title="Response changes"><div className="dashboard-loading" role="status">Loading…</div></SettingsLayout>;
+  if (historyQuery.isError) return <SettingsLayout title="Response changes"><QueryError message={historyQuery.error.message} retry={() => void historyQuery.refetch()} /></SettingsLayout>;
   return (
-    <div className="page-stack">
-      <PageHeader description="See how API responses have changed, and how your integration settings have." eyebrow="INTEGRATIONS" title="Schema history" />
+    <SettingsLayout description="When an API starts answering differently, and when your settings changed." title="Response changes">
       <ResponseVersions />
       <section className="settings-card">
-        <div className="settings-card-header"><h2>Integration settings</h2><p>Snapshots saved each time a configuration changes.</p></div>
+        <div className="settings-card-header"><h2>Settings history</h2></div>
         {historyQuery.data.length ? <div className="incident-rows">
           {historyQuery.data.map((entry) => (
             <article className="incident-row schema-history-row" key={entry.id}>
               <Clock3 aria-hidden="true" size={18} />
               <div className="incident-row-main"><div className="incident-row-title"><h2>{entry.integration.name}</h2><span className="code-chip">Version {entry.version}</span></div>
-                <div className="incident-row-meta"><span>Configuration snapshot</span><i /><span>{new Date(entry.updatedAt).toLocaleString()}</span></div>
+                <div className="incident-row-meta"><span>Settings saved</span><i /><span>{new Date(entry.updatedAt).toLocaleString()}</span></div>
               </div>
               <Link className="button button-secondary" href={`/integrations/${entry.integrationId}`}>View integration <ArrowUpRight size={14} /></Link>
             </article>
           ))}
-        </div> : <EmptyState description="Integration configuration snapshots will appear here after changes are saved." icon={<Clock3 size={20} />} title="No configuration history yet" />}
+        </div> : <EmptyState description="Each saved change to an integration is listed here." icon={<Clock3 size={20} />} title="No changes yet" />}
       </section>
-    </div>
+    </SettingsLayout>
   );
 }

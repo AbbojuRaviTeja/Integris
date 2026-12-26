@@ -16,6 +16,7 @@ import {
 } from "../events/event-queue";
 import { EventsService } from "../events/events.service";
 import { recoveryQuietMs } from "../events/failure-rules";
+import { batchesProcessed, processingDelay, queueJobs } from "../observability/metrics";
 import { DeadLetterService } from "./dead-letter.service";
 import { failureReason } from "./failure-reason";
 
@@ -80,11 +81,19 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
     );
     this.worker.on("completed", (job, result) => {
       this.processed += 1;
+      if (job.name === ingestJobName) {
+        batchesProcessed.inc({ result: "success" });
+        processingDelay.observe(Math.max(0, Date.now() - job.timestamp) / 1000);
+      }
       this.logger.log(`Job ${job.id} processed: ${JSON.stringify(result)}`);
     });
     this.worker.on("failed", (job, error) => {
       this.logger.error(`Job ${job?.id} failed: ${error.message}`);
       if (job?.name === ingestJobName) {
+        // Only the last failure matters for the success rate: earlier ones are retried.
+        if (job.attemptsMade >= (job.opts.attempts ?? 1) || error instanceof UnrecoverableError) {
+          batchesProcessed.inc({ result: "failure" });
+        }
         void this.deadLetters.keepIfFinished(job as Job<IngestJob>);
       }
     });
@@ -138,6 +147,7 @@ export class EventProcessor implements OnModuleInit, OnModuleDestroy {
         `Queue: ${JSON.stringify(counts)}, processed since last report: ${this.processed}`,
       );
       this.processed = 0;
+      for (const [state, count] of Object.entries(counts)) queueJobs.set({ state }, count);
       await this.deadLetters.sweep(queue as unknown as Queue<IngestJob>);
     } catch (error) {
       this.logger.warn(`Queue report failed: ${String(error)}`);

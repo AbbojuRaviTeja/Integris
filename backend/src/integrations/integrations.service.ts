@@ -1,10 +1,18 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "../generated/prisma/client";
-import { Environment } from "../generated/prisma/client";
+import { Environment, type IntegrationStatus } from "../generated/prisma/client";
 import { CacheService } from "../cache/cache.service";
+import { UsageService } from "../billing/usage.service";
+import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { requireRoles, workspaceWriters } from "../common/authorization";
+import {
+  integrationHealth,
+  integrationsWithOpenIncidents,
+  recentCalls,
+  type RecentCalls,
+} from "./health";
 import type {
   CreateIntegrationDto,
   IntegrationEndpointDto,
@@ -28,11 +36,33 @@ function isUniqueConstraint(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
+/** An integration as people see it: with its health and its calls in the last 24 hours. */
+function withHealth<T extends { status: IntegrationStatus }>(
+  integration: T,
+  calls: RecentCalls | undefined,
+  openIncident: boolean,
+) {
+  const successes = calls?.successes ?? 0;
+  const failures = calls?.failures ?? 0;
+  return {
+    ...integration,
+    status: integrationHealth({ status: integration.status, successes, failures, openIncident }),
+    successRatePercent:
+      successes + failures === 0
+        ? null
+        : Number(((successes * 100) / (successes + failures)).toFixed(2)),
+    requestCount: calls?.requests ?? 0,
+    averageLatencyMs: calls?.averageLatencyMs ?? null,
+  };
+}
+
 @Injectable()
 export class IntegrationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
+    private readonly audit: AuditService,
+    private readonly usage: UsageService,
   ) {}
 
   async list(auth: AuthenticatedUser, environment?: Environment) {
@@ -48,45 +78,11 @@ export class IntegrationsService {
         orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
         take: 200,
       });
-      const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const stats = await transaction.$queryRaw<
-        Array<{
-          integrationId: string;
-          requests: number;
-          successes: number;
-          failures: number;
-          averageLatencyMs: number | null;
-        }>
-      >`
-        SELECT
-          integration_id AS "integrationId",
-          COUNT(*)::int AS requests,
-          COUNT(*) FILTER (
-            WHERE status_code >= 200 AND status_code < 400 AND error_type IS NULL
-          )::int AS successes,
-          COUNT(*) FILTER (
-            WHERE status_code >= 400 OR error_type IS NOT NULL
-          )::int AS failures,
-          ROUND(AVG(latency_ms))::int AS "averageLatencyMs"
-        FROM api_events
-        WHERE timestamp >= ${since}
-        GROUP BY integration_id
-      `;
-      const statsByIntegration = new Map(stats.map((item) => [item.integrationId, item]));
-
-      return integrations.map((integration) => {
-        const eventStats = statsByIntegration.get(integration.id);
-        const classified = (eventStats?.successes ?? 0) + (eventStats?.failures ?? 0);
-        return {
-          ...integration,
-          successRatePercent:
-            classified === 0
-              ? null
-              : Number((((eventStats?.successes ?? 0) * 100) / classified).toFixed(2)),
-          requestCount: eventStats?.requests ?? 0,
-          averageLatencyMs: eventStats?.averageLatencyMs ?? null,
-        };
-      });
+      const calls = await recentCalls(transaction);
+      const withIncidents = await integrationsWithOpenIncidents(transaction);
+      return integrations.map((integration) =>
+        withHealth(integration, calls.get(integration.id), withIncidents.has(integration.id)),
+      );
     });
   }
 
@@ -99,14 +95,17 @@ export class IntegrationsService {
       if (!integration) {
         throw new NotFoundException("Integration not found.");
       }
-      return integration;
+      const calls = await recentCalls(transaction);
+      const withIncidents = await integrationsWithOpenIncidents(transaction);
+      return withHealth(integration, calls.get(integrationId), withIncidents.has(integrationId));
     });
   }
 
   async create(auth: AuthenticatedUser, input: CreateIntegrationDto) {
     requireRoles(auth, workspaceWriters);
+    await this.usage.assertCanAdd(auth.organizationId, "integrations");
     try {
-      return await this.change(auth.organizationId, async (transaction) => {
+      const created = await this.change(auth.organizationId, async (transaction) => {
         const monitoringEnabled = input.monitoringEnabled ?? true;
         const integration = await transaction.integration.create({
           data: {
@@ -122,6 +121,15 @@ export class IntegrationsService {
         await this.saveSnapshot(transaction, auth.organizationId, integration.id);
         return integration;
       });
+      await this.audit.record({
+        organizationId: auth.organizationId,
+        actorId: auth.userId,
+        action: "integration.created",
+        resourceType: "integration",
+        resourceId: created.id,
+        details: { name: created.name },
+      });
+      return created;
     } catch (error) {
       if (isUniqueConstraint(error)) {
         throw new ConflictException("An integration with this name already exists.");
@@ -173,6 +181,13 @@ export class IntegrationsService {
       if (result.count === 0) {
         throw new NotFoundException("Integration not found.");
       }
+    });
+    await this.audit.record({
+      organizationId: auth.organizationId,
+      actorId: auth.userId,
+      action: "integration.deleted",
+      resourceType: "integration",
+      resourceId: integrationId,
     });
   }
 

@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { ConfigService } from "@nestjs/config";
+import { UsageService } from "../billing/usage.service";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { CacheService } from "../cache/cache.service";
@@ -49,6 +50,7 @@ export class EventIngestionService implements OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
     private readonly kafka: KafkaService,
+    private readonly usage: UsageService,
     config: ConfigService,
   ) {
     this.eventsPerMinute = Number(
@@ -91,6 +93,7 @@ export class EventIngestionService implements OnModuleDestroy {
       // Kafka keeps its backlog on disk, so only the Redis queue needs a depth limit.
       if (!usingKafka()) await this.refuseWhenOverloaded();
       await this.enforceRateLimit(apiKey.id, events.length);
+      await this.usage.reserveEvents(apiKey.organizationId, events.length);
       const trace = currentTrace();
       const carried = trace ? { trace } : {};
       if (usingKafka()) {

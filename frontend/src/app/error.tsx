@@ -15,7 +15,7 @@ export default function ErrorPage({
 
   return (
     <div className="route-error" role="alert">
-      <div className="eyebrow">UNEXPECTED ERROR</div>
+      
       <h1>This page could not be loaded</h1>
       <p>{error.message || "An unexpected frontend error occurred."}</p>
       {error.digest ? <small>Reference: {error.digest}</small> : null}

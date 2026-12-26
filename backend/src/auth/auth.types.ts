@@ -4,6 +4,8 @@ export type AccessTokenClaims = {
   sub: string;
   org: string;
   iat: number;
+  /** The same moment in milliseconds, so a revocation can be told apart within one second. */
+  iatMs?: number;
   exp: number;
   iss: "integris-api";
   aud: "integris-web";
@@ -20,6 +22,8 @@ export type AuthSession = {
     id: string;
     email: string;
     name: string;
+    /** Only reported by GET /auth/me. */
+    emailVerified?: boolean;
   };
   organization: {
     id: string;
