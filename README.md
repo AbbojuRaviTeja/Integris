@@ -2,12 +2,29 @@
 
 Integris is an API integration failure intelligence platform that monitors third-party API integrations and provides deterministic failure detection.
 
+## Live deployment
+
+**Try it: [integris-eight.vercel.app](https://integris-eight.vercel.app)** (sign up with any email).
+
+| Part                    | Runs on            | Address                                                                                                                                                                              |
+| ----------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Web app (Next.js)       | Vercel             | https://integris-eight.vercel.app                                                                                                                                                    |
+| API (NestJS)            | Railway, Singapore | https://integris-api-production.up.railway.app ([health](https://integris-api-production.up.railway.app/v1/health), [API docs](https://integris-api-production.up.railway.app/docs)) |
+| Worker (BullMQ)         | Railway, Singapore | private                                                                                                                                                                              |
+| PostgreSQL 18 and Redis | Railway, Singapore | private network only                                                                                                                                                                 |
+
+Every push to `main` deploys automatically: Vercel rebuilds the web app, and Railway rebuilds the API and the worker from `backend/Dockerfile`. Before the new API starts, database migrations are applied; the worker waits for them. A release that fails its health check never replaces the running one.
+
+Not switched on yet: email (verification and password-reset messages need `SMTP_URL`), billing (Stripe keys) and the optional Kafka and ClickHouse parts. Details, settings and how to set it up again: [Railway and Vercel deployment](docs/deployment/railway-vercel.md).
+
 ## Documentation
 
 - [Architecture](docs/architecture/overview.md): components, event flow, detection rules and security
 - [Database diagram](docs/architecture/database.md)
 - [Decision records](docs/decisions/README.md)
+- [Railway and Vercel deployment](docs/deployment/railway-vercel.md): how the live version is set up
 - [Deployment](docs/deployment.md): run it on a server with Docker
+- [AWS deployment](docs/deployment/aws.md): the Terraform setup for a larger production launch
 - [Event ingestion](docs/system-design/event-ingestion.md): the event format and how it is versioned
 - [Failure detection](docs/system-design/failure-detection.md): the rules and how to set your own limits
 - [Incident correlation](docs/system-design/incident-correlation.md): how failures become one incident, and its stages
