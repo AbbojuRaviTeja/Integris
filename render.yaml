@@ -8,6 +8,7 @@ databases:
     databaseName: integris
     user: integris_migrator
     plan: free
+    region: singapore # Same region as the API: private connections stay inside one region.
     postgresMajorVersion: "17"
     ipAllowList: [] # Reachable only from services in this Render account.
 
@@ -15,6 +16,7 @@ services:
   - type: keyvalue
     name: integris-redis
     plan: free
+    region: singapore
     # The job queue must never lose waiting jobs to make room.
     maxmemoryPolicy: noeviction
     ipAllowList: [] # Reachable only from services in this Render account.
